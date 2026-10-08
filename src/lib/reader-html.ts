@@ -1,0 +1,196 @@
+/**
+ * DOM helpers for the reader (run inside the reader's DOM component, never in the native runtime).
+ *
+ * - `prepareArticle` sanitises the stored article HTML, resolves image/link URLs and tags readable
+ *   blocks (`data-b`) for read-aloud.
+ * - `paintHighlights` wraps each saved quote in `<mark data-hid>` — the same first,
+ *   whitespace-tolerant match as the web's `highlight-html.ts`, so highlights land identically.
+ * - `selectionQuote` turns a text selection into the quote we store, widened to whole words.
+ */
+
+const DROP = 'script, style, link, meta, iframe, frame, object, embed, form, input, button, select, textarea, noscript, template, svg, canvas, video, audio';
+const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, figcaption, dt, dd, td, th';
+
+export type PreparedArticle = {
+  html: string;
+  /** Plain text of each `data-b` block, in document order (for read-aloud). */
+  blocks: string[];
+};
+
+const absolute = (value: string, base: string) => {
+  try {
+    return new URL(value, base).href;
+  } catch {
+    return null;
+  }
+};
+
+export function prepareArticle(html: string, articleUrl: string, apiOrigin: string): PreparedArticle {
+  const doc = new DOMParser().parseFromString(`<div id="kami-root">${html}</div>`, 'text/html');
+  const root = doc.getElementById('kami-root');
+  if (!root) return { html: '', blocks: [] };
+
+  root.querySelectorAll(DROP).forEach((el) => el.remove());
+  root.querySelectorAll('*').forEach((el) => {
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || name === 'style' || name === 'srcset' || name === 'sizes' || name === 'target') el.removeAttribute(attr.name);
+    }
+  });
+
+  root.querySelectorAll('a[href]').forEach((a) => {
+    const href = absolute(a.getAttribute('href') ?? '', articleUrl);
+    if (href && /^https?:/i.test(href)) a.setAttribute('href', href);
+    else a.removeAttribute('href');
+  });
+
+  root.querySelectorAll('img').forEach((img) => {
+    const raw = img.getAttribute('src') || img.getAttribute('data-src') || '';
+    img.removeAttribute('src');
+    img.removeAttribute('width');
+    img.removeAttribute('height');
+    img.setAttribute('loading', 'lazy');
+    img.setAttribute('decoding', 'async');
+    if (!raw) return img.remove();
+    // The app's own image proxy needs the session token, which only the native side can attach.
+    if (raw.startsWith('/api/') || (apiOrigin && raw.startsWith(`${apiOrigin}/api/`))) {
+      img.setAttribute('data-kami-src', raw.startsWith('/') ? `${apiOrigin}${raw}` : raw);
+      return;
+    }
+    const src = absolute(raw, articleUrl);
+    if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
+    else img.remove();
+  });
+
+  const blocks: string[] = [];
+  const candidates = [...root.querySelectorAll(BLOCKS)].filter((el) => !el.querySelector(BLOCKS));
+  for (const el of candidates) {
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    el.setAttribute('data-b', String(blocks.length));
+    blocks.push(text);
+  }
+  // Plain-text bodies with no block markup still get read aloud.
+  if (!blocks.length) {
+    const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text) {
+      root.setAttribute('data-b', '0');
+      blocks.push(text);
+    }
+  }
+
+  return { html: root.outerHTML, blocks };
+}
+
+/* ---------- highlights ---------- */
+
+export type PaintableHighlight = { id: string; text: string; color: string };
+
+const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function textNodes(root: Element): Text[] {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!node.data.length || node.parentElement?.closest('mark[data-hid]')) continue;
+    nodes.push(node);
+  }
+  return nodes;
+}
+
+function wrapQuote(root: Element, quote: string, id: string, color: string): boolean {
+  const nodes = textNodes(root);
+  if (!nodes.length) return false;
+
+  let concat = '';
+  const index: { node: Text; offset: number }[] = [];
+  for (const node of nodes) {
+    for (let i = 0; i < node.data.length; i++) {
+      concat += node.data[i];
+      index.push({ node, offset: i });
+    }
+  }
+
+  const words = quote.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
+  if (!words.length) return false;
+  const match = new RegExp(words.join('\\s+')).exec(concat);
+  if (!match) return false;
+
+  const slices: { node: Text; from: number; to: number }[] = [];
+  let current: { node: Text; from: number; to: number } | null = null;
+  for (let i = match.index; i < match.index + match[0].length; i++) {
+    const point = index[i];
+    if (!current || current.node !== point.node) {
+      current = { node: point.node, from: point.offset, to: point.offset + 1 };
+      slices.push(current);
+    } else current.to = point.offset + 1;
+  }
+
+  const doc = root.ownerDocument;
+  for (let i = slices.length - 1; i >= 0; i--) {
+    const { node, from, to } = slices[i];
+    const mid = node.data.slice(from, to);
+    // Whitespace-only runs between block elements would leave empty-looking marks.
+    if (!mid.trim() && slices.length > 1) continue;
+    const parent = node.parentNode;
+    if (!parent) continue;
+    const mark = doc.createElement('mark');
+    mark.setAttribute('data-hid', id);
+    mark.setAttribute('data-color', color);
+    mark.textContent = mid;
+    const frag = doc.createDocumentFragment();
+    if (from > 0) frag.appendChild(doc.createTextNode(node.data.slice(0, from)));
+    frag.appendChild(mark);
+    if (to < node.data.length) frag.appendChild(doc.createTextNode(node.data.slice(to)));
+    parent.replaceChild(frag, node);
+  }
+  return slices.length > 0;
+}
+
+/** Remove every highlight mark, leaving the text exactly as it was. */
+export function clearHighlights(root: Element) {
+  const parents = new Set<Node>();
+  root.querySelectorAll('mark[data-hid]').forEach((mark) => {
+    const parent = mark.parentNode;
+    if (!parent) return;
+    while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+    parent.removeChild(mark);
+    parents.add(parent);
+  });
+  parents.forEach((p) => p.normalize());
+}
+
+/** Re-paint highlights in place (longest quotes first, so a short quote can't steal a long one's match). */
+export function paintHighlights(root: Element, highlights: PaintableHighlight[]) {
+  clearHighlights(root);
+  const sorted = [...highlights].sort((a, b) => b.text.length - a.text.length);
+  for (const h of sorted) if (h.text.trim()) wrapQuote(root, h.text, h.id, h.color);
+}
+
+/* ---------- selection ---------- */
+
+const WORD = /[\p{L}\p{N}_'’-]/u;
+const isWord = (c: string | undefined) => !!c && WORD.test(c);
+
+/**
+ * The text a selection covers, widened so it never starts or ends mid-word (dragging a handle a
+ * letter short still saves the whole word). Uses `Range.toString()` — the same text-node
+ * concatenation highlights are matched against — so a saved quote always finds its way back.
+ */
+export function selectionQuote(range: Range): string {
+  const r = range.cloneRange();
+  if (r.startContainer.nodeType === Node.TEXT_NODE) {
+    const d = (r.startContainer as Text).data;
+    let o = r.startOffset;
+    while (o > 0 && isWord(d[o - 1]) && isWord(d[o])) o--;
+    r.setStart(r.startContainer, o);
+  }
+  if (r.endContainer.nodeType === Node.TEXT_NODE) {
+    const d = (r.endContainer as Text).data;
+    let o = r.endOffset;
+    while (o < d.length && isWord(d[o]) && isWord(d[o - 1])) o++;
+    r.setEnd(r.endContainer, o);
+  }
+  return r.toString().replace(/\s+/g, ' ').trim();
+}

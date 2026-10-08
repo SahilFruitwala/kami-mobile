@@ -1,44 +1,22 @@
 import * as Clipboard from 'expo-clipboard';
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Alert, AppState, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import ReaderBody, { type EndAction, type ReaderLook } from '@/components/reader/reader-body';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Sheet } from '@/components/ui';
-import {
-  Fonts,
-  HighlightColors,
-  HighlightSwatches,
-  MaxContentWidth,
-  Papers,
-  Spacing,
-  paperTheme,
-  type HighlightColor,
-  type PaperTone,
-} from '@/constants/theme';
+import { HighlightColors, HighlightSwatches, Papers, Spacing, paperLabel, paperTheme, PAPER_TONES, type HighlightColor } from '@/constants/theme';
 import { useFolders, useItem, useSavedProgress } from '@/hooks/use-library';
 import { ThemeOverride } from '@/hooks/use-theme';
-import { API_URL, authHeaders } from '@/lib/api/client';
-import type { Highlight } from '@/lib/api/types';
+import { API_URL } from '@/lib/api/client';
+import { HIGHLIGHT_NOTE_MAX, type Highlight } from '@/lib/api/types';
 import { setProgress } from '@/lib/db/items';
-import { blockText, htmlToBlocks, type Block } from '@/lib/html-blocks';
-import { findQuote, runs, sentenceRanges, trimRange, type Range } from '@/lib/highlights';
+import type { LocalItem } from '@/lib/db/items';
 import {
   addHighlight,
   addTag,
@@ -46,117 +24,32 @@ import {
   removeHighlight,
   removeItems,
   removeTag,
+  restoreHighlight,
   setArchived,
   setFavorited,
   setFolder,
   setNote as setItemNote,
   updateHighlight,
 } from '@/lib/library-actions';
-import { usePrefs } from '@/lib/prefs';
+import { FONT_SIZE, READER_FONT_IDS, READER_FONTS, usePrefs } from '@/lib/prefs';
+import { fetchImageDataUrl } from '@/lib/reader-images';
 
-/** A sentence range inside one block: `anchor` is where the long-press started, `focus` the last tap. */
-type Selection = { block: number; anchor: number; focus: number };
-type Mark = { h: Highlight; r: Range };
+const INKS = Object.keys(HighlightColors) as HighlightColor[];
+const inkLabel = (c: HighlightColor) => c[0].toUpperCase() + c.slice(1);
 
-const hasText = (b: Block) => b.type !== 'image' && b.type !== 'hr';
-const sentencesOf = (b: Block) => (b.type === 'heading' || b.type === 'code' ? [{ start: 0, end: blockText(b).length }] : sentenceRanges(blockText(b)));
+/** WebView options for the page: it scrolls itself, so the native view stays still. */
+const DOM_PROPS = { style: { flex: 1 }, containerStyle: { flex: 1 }, bounces: false, scrollEnabled: false } as const;
 
-/** Resolve an image URL: the app's own proxy paths need the API origin and a token; the rest are relative to the article. */
-function imageSource(src: string, articleUrl: string, headers: Record<string, string>) {
-  if (/^https?:\/\//i.test(src)) return { uri: src, headers: src.startsWith(API_URL) ? headers : undefined };
-  if (src.startsWith('/api/')) return { uri: `${API_URL}${src}`, headers };
-  try {
-    return { uri: new URL(src, articleUrl).href };
-  } catch {
-    return { uri: src };
-  }
-}
+/** The DOM page only re-renders (and re-sends the article over the bridge) when its inputs change. */
+const ReaderPage = memo(function ReaderPage(props: Omit<ComponentProps<typeof ReaderBody>, 'dom'>) {
+  return <ReaderBody dom={DOM_PROPS} {...props} />;
+});
 
 export default function ReaderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: item } = useItem(id);
   const { data: savedProgress } = useSavedProgress(id);
-  const { data: folders } = useFolders();
-  const prefs = usePrefs((s) => s.prefs);
-  const { setPrefs } = usePrefs.getState();
-  const insets = useSafeAreaInsets();
-
-  const paper = Papers[prefs.paper];
-  const theme = useMemo(() => paperTheme(prefs.paper), [prefs.paper]);
-  const blocks = useMemo(() => htmlToBlocks(item?.contentHtml ?? ''), [item?.contentHtml]);
-
-  // Highlights are saved as quotes; find each in the first block that contains it.
-  const marksByBlock = useMemo(() => {
-    const map = new Map<number, Mark[]>();
-    for (const h of item?.highlights ?? []) {
-      for (let i = 0; i < blocks.length; i++) {
-        const r = hasText(blocks[i]) ? findQuote(blockText(blocks[i]), h.text) : null;
-        if (r) {
-          map.set(i, [...(map.get(i) ?? []), { h, r }]);
-          break;
-        }
-      }
-    }
-    return map;
-  }, [item?.highlights, blocks]);
-
-  const [type, setType] = useState(false);
-  const [details, setDetails] = useState(false);
-  const [sel, setSel] = useState<Selection | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [note, setNote] = useState('');
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [articleNote, setArticleNote] = useState('');
-  const [newTag, setNewTag] = useState('');
-  const [speaking, setSpeaking] = useState(false);
-  const [panelH, setPanelH] = useState(0);
-  const [readFraction, setReadFraction] = useState(0);
-  const [headers, setHeaders] = useState<Record<string, string>>({});
-  const [fetchState, setFetchState] = useState<'idle' | 'loading' | 'failed'>('idle');
-  const [fetchError, setFetchError] = useState<string | null>(null);
-
-  const scroll = useRef<ScrollView>(null);
-  const restored = useRef(false);
-  const lastSaved = useRef(0);
-  const scrollY = useRef(0);
-  const viewportH = useRef(0);
-  const columnY = useRef(0);
-  const blockLayout = useRef<Record<number, { y: number; h: number }>>({});
-  const fetched = useRef(false);
-
-  useEffect(() => () => void Speech.stop(), []);
-  useEffect(() => {
-    void authHeaders().then(setHeaders);
-  }, []);
-
-  // A link saved while offline has no body yet: fetch it once when opened.
-  const missingBody = item != null && !item.contentHtml;
-  useEffect(() => {
-    if (!missingBody || fetched.current) return;
-    fetched.current = true;
-    setFetchState('loading');
-    void fetchBody(id).then((err) => {
-      setFetchError(err);
-      setFetchState(err ? 'failed' : 'idle');
-    });
-  }, [missingBody, id]);
-
-  const current = editing ? (item?.highlights.find((h) => h.id === editing) ?? null) : null;
-  const currentBlock = current ? ([...marksByBlock].find(([, ms]) => ms.some((m) => m.h.id === current.id))?.[0] ?? null) : null;
-  const panelOpen = sel != null || current != null;
-  const activeBlock = sel?.block ?? currentBlock ?? undefined;
-
-  // Keep the paragraph being highlighted above the panel.
-  useEffect(() => {
-    if (activeBlock == null || !panelH) return;
-    const b = blockLayout.current[activeBlock];
-    if (!b) return;
-    const top = columnY.current + b.y;
-    const visibleBottom = scrollY.current + viewportH.current - panelH;
-    if (top + b.h > visibleBottom) {
-      scroll.current?.scrollTo({ y: Math.max(top - Spacing.five, top + b.h - (viewportH.current - panelH) + Spacing.three), animated: true });
-    }
-  }, [activeBlock, panelH]);
+  const paper = Papers[usePrefs((s) => s.prefs.paper)];
 
   if (item === undefined || savedProgress === undefined) {
     return (
@@ -175,86 +68,156 @@ export default function ReaderScreen() {
     );
   }
 
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-    scrollY.current = contentOffset.y;
-    const max = contentSize.height - layoutMeasurement.height;
-    if (max <= 0) return;
-    const p = Math.min(1, Math.max(0, contentOffset.y / max));
-    if (Math.abs(p - lastSaved.current) > 0.02 || p === 1) {
-      lastSaved.current = p;
-      setReadFraction(p);
-      void setProgress(item.id, p);
-    }
-  };
+  return <Reader item={item} savedProgress={savedProgress} />;
+}
+
+function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: number }) {
+  const { data: folders } = useFolders();
+  const prefs = usePrefs((s) => s.prefs);
+  const { setPrefs } = usePrefs.getState();
+  const insets = useSafeAreaInsets();
+
+  const paper = Papers[prefs.paper];
+  const theme = useMemo(() => paperTheme(prefs.paper), [prefs.paper]);
+
+  // Text selected in the page (not yet a highlight) and the highlight being edited.
+  const [quote, setQuote] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [panelH, setPanelH] = useState(0);
+  const [clearSel, setClearSel] = useState(0);
+  const [undo, setUndo] = useState<Highlight | null>(null);
+
+  const [typeSheet, setTypeSheet] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [articleNote, setArticleNote] = useState('');
+  const [newTag, setNewTag] = useState('');
+  const [readFraction, setReadFraction] = useState(savedProgress);
+  const [speaking, setSpeaking] = useState<number | null>(null);
+  const [fetchState, setFetchState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const blocks = useRef<string[]>([]);
+  const firstVisible = useRef(0);
+  const lastSaved = useRef(savedProgress);
+  const speechRun = useRef(0);
+  const fetched = useRef(false);
+
+  const current = editing ? (item.highlights.find((h) => h.id === editing) ?? null) : null;
+  const panelOpen = quote != null || current != null;
+
+  /* ---------- body fetch for link-only saves ---------- */
+
+  const missingBody = !item.contentHtml;
+  const loadBody = useCallback(() => {
+    setFetchState('loading');
+    void fetchBody(item.id).then((err) => {
+      setFetchError(err);
+      setFetchState(err ? 'failed' : 'idle');
+    });
+  }, [item.id]);
+  useEffect(() => {
+    if (!missingBody || fetched.current) return;
+    fetched.current = true;
+    loadBody();
+  }, [missingBody, loadBody]);
+
+  /* ---------- read aloud (block by block, current block marked in the page) ---------- */
+
+  const stopSpeaking = useCallback(() => {
+    speechRun.current++;
+    void Speech.stop();
+    setSpeaking(null);
+  }, []);
 
   const toggleSpeak = () => {
-    if (speaking) {
-      Speech.stop();
-      return setSpeaking(false);
-    }
-    setSpeaking(true);
-    Speech.speak(blocks.filter(hasText).map(blockText).join('\n\n'), {
-      rate: prefs.ttsRate,
-      onDone: () => setSpeaking(false),
-      onStopped: () => setSpeaking(false),
-      onError: () => setSpeaking(false),
-    });
+    if (speaking != null) return stopSpeaking();
+    const run = ++speechRun.current;
+    const rate = prefs.ttsRate;
+    const next = (index: number) => {
+      if (run !== speechRun.current) return;
+      const text = blocks.current[index];
+      if (text == null) return setSpeaking(null);
+      setSpeaking(index);
+      Speech.speak(text, {
+        rate,
+        onDone: () => next(index + 1),
+        onError: () => {
+          if (run === speechRun.current) setSpeaking(null);
+        },
+      });
+    };
+    next(firstVisible.current);
   };
 
-  /** Selected character range (whitespace trimmed) for the current sentence selection. */
-  const selRange = (s: Selection): Range => {
-    const b = blocks[s.block];
-    const sentences = sentencesOf(b);
-    const a = sentences[Math.min(s.anchor, s.focus)];
-    const z = sentences[Math.max(s.anchor, s.focus)];
-    return trimRange(blockText(b), { start: a.start, end: z.end });
-  };
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => s !== 'active' && stopSpeaking());
+    return () => {
+      sub.remove();
+      stopSpeaking();
+    };
+  }, [stopSpeaking]);
 
-  const closePanel = () => {
-    setSel(null);
+  /* ---------- highlight panel ---------- */
+
+  const closePanel = useCallback(() => {
+    setQuote(null);
     setEditing(null);
     setNoteOpen(false);
     setNote('');
-  };
-
-  const startSelection = (block: number, sentence: number) => {
-    setEditing(null);
-    setNoteOpen(false);
-    setNote('');
-    setSel({ block, anchor: sentence, focus: sentence });
-  };
+    setClearSel((n) => n + 1);
+  }, []);
 
   const openHighlight = (h: Highlight) => {
-    setSel(null);
+    setQuote(null);
+    setClearSel((n) => n + 1);
     setNote(h.note);
     setNoteOpen(!!h.note);
     setEditing(h.id);
   };
 
-  const selectParagraph = () => {
-    if (!sel) return;
-    setSel({ block: sel.block, anchor: 0, focus: sentencesOf(blocks[sel.block]).length - 1 });
-  };
-
-  const applyColor = (color: HighlightColor) => {
+  const applyInk = (color: HighlightColor) => {
     if (current) {
       void updateHighlight(item.id, current.id, { color, note: note.trim() });
       return closePanel();
     }
-    if (!sel) return;
-    const r = selRange(sel);
-    const text = blockText(blocks[sel.block]).slice(r.start, r.end);
-    if (!text.trim()) return closePanel();
-    void addHighlight(item.id, text, color, note.trim());
+    if (!quote) return;
+    void addHighlight(item.id, quote, color, note.trim());
+    setUndo(null);
     closePanel();
   };
 
-  const panelText = current ? current.text : sel ? blockText(blocks[sel.block]).slice(selRange(sel).start, selRange(sel).end) : '';
+  const saveNote = () => {
+    if (current) void updateHighlight(item.id, current.id, { note: note.trim() });
+    closePanel();
+  };
+
+  const remove = () => {
+    if (!current) return;
+    void removeHighlight(item.id, current.id);
+    setUndo(current);
+    closePanel();
+  };
 
   const copy = async () => {
-    await Clipboard.setStringAsync(panelText);
+    await Clipboard.setStringAsync(current?.text ?? quote ?? '');
     closePanel();
+  };
+
+  // Undo chip for a removed highlight fades after a few seconds.
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 5000);
+    return () => clearTimeout(t);
+  }, [undo]);
+
+  /* ---------- article actions ---------- */
+
+  const openDetails = () => {
+    setArticleNote(item.note);
+    setNewTag('');
+    setDetails(true);
   };
 
   const confirmDelete = () =>
@@ -270,116 +233,82 @@ export default function ReaderScreen() {
       },
     ]);
 
-  const fontFamily = prefs.serif ? Fonts.serif : Fonts.sans;
-  const selectedTint = paper.accent + '38';
+  /* ---------- page wiring: stable callbacks that read the latest state ---------- */
 
-  const renderText = (b: Block, i: number, size: number, extra: object) => {
-    const text = blockText(b);
-    const sentences = sentencesOf(b);
-    const marks = marksByBlock.get(i) ?? [];
-    const pieces = runs(text, sentences, marks.map((m) => m.r));
-    const chosen = sel?.block === i ? selRange(sel) : null;
+  const latest = useRef({ item, panelOpen, noteOpen, openHighlight, closePanel, openDetails });
+  useEffect(() => {
+    latest.current = { item, panelOpen, noteOpen, openHighlight, closePanel, openDetails };
+  });
 
-    return (
-      <Text style={{ color: paper.text, fontSize: size, ...extra }}>
-        {pieces.map((p) => {
-          const mark = marks.find((m) => p.start >= m.r.start && p.end <= m.r.end);
-          const sentence = Math.max(0, sentences.findIndex((s) => p.start >= s.start && p.start < s.end));
-          const selected = chosen != null && p.start >= chosen.start && p.end <= chosen.end;
-          const onPress =
-            sel != null
-              ? () => (sel.block === i ? setSel({ ...sel, focus: sentence }) : startSelection(i, sentence))
-              : mark
-                ? () => openHighlight(mark.h)
-                : Platform.OS === 'web'
-                  ? () => startSelection(i, sentence) // react-native-web Text has no long press
-                  : undefined;
-          return (
-            <Text
-              key={p.start}
-              suppressHighlighting
-              onPress={onPress}
-              onLongPress={() => (mark && sel == null ? openHighlight(mark.h) : startSelection(i, sentence))}
-              style={{
-                backgroundColor: selected ? selectedTint : mark ? HighlightColors[mark.h.color] : undefined,
-                textDecorationLine: selected || mark?.h.id === editing ? 'underline' : 'none',
-                textDecorationColor: paper.accent,
-              }}>
-              {text.slice(p.start, p.end)}
-            </Text>
-          );
-        })}
-      </Text>
-    );
-  };
+  const page = useMemo(
+    () => ({
+      onSelection: async (q: string | null) => {
+        if (q) {
+          setEditing(null);
+          setQuote(q);
+          // While typing a note the page loses its selection; keep the panel open.
+        } else if (!latest.current.noteOpen) setQuote(null);
+      },
+      onHighlightPress: async (hid: string) => {
+        const h = latest.current.item.highlights.find((x) => x.id === hid);
+        if (h) latest.current.openHighlight(h);
+      },
+      onTap: async () => {
+        if (latest.current.panelOpen) latest.current.closePanel();
+      },
+      onOpenLink: async (href: string) => {
+        if (/^https?:\/\//i.test(href)) await WebBrowser.openBrowserAsync(href);
+      },
+      onProgress: async (p: number, block: number) => {
+        firstVisible.current = block;
+        if (Math.abs(p - lastSaved.current) > 0.01 || (p === 1 && lastSaved.current !== 1)) {
+          lastSaved.current = p;
+          setReadFraction(p);
+          void setProgress(latest.current.item.id, p);
+        }
+      },
+      onBlocks: async (texts: string[]) => {
+        blocks.current = texts;
+      },
+      onEndAction: async (action: EndAction) => {
+        const it = latest.current.item;
+        if (action === 'archive') {
+          await setArchived([it.id], !it.archived);
+          if (!it.archived) router.back();
+        } else if (action === 'favorite') await setFavorited([it.id], !it.favorited);
+        else if (action === 'details') latest.current.openDetails();
+        else await WebBrowser.openBrowserAsync(it.url);
+      },
+      resolveImage: (src: string) => fetchImageDataUrl(src),
+    }),
+    [],
+  );
 
-  const renderBlock = (b: Block, i: number) => {
-    const size = prefs.fontSize;
-    const body = { fontFamily, lineHeight: size * prefs.lineHeight };
-    const notes = (marksByBlock.get(i) ?? []).filter((m) => m.h.note).sort((a, z) => a.r.start - z.r.start);
+  const look = useMemo<ReaderLook>(
+    () => ({
+      bg: paper.bg,
+      text: paper.text,
+      muted: paper.muted,
+      accent: paper.accent,
+      border: paper.border,
+      element: paper.element,
+      font: READER_FONTS[prefs.font].css,
+      fontSize: prefs.fontSize,
+      lineHeight: prefs.lineHeight,
+    }),
+    [paper, prefs.font, prefs.fontSize, prefs.lineHeight],
+  );
 
-    let content: React.ReactNode;
-    switch (b.type) {
-      case 'heading': {
-        const hs = size + (b.level <= 2 ? 4 : 2);
-        content = renderText(b, i, hs, { fontFamily: Fonts.serif, fontWeight: '700', lineHeight: hs * 1.3 });
-        break;
-      }
-      case 'quote':
-        content = (
-          <View style={[styles.quoteBar, { borderLeftColor: paper.border }]}>
-            {renderText(b, i, size, { ...body, fontStyle: 'italic' })}
-          </View>
-        );
-        break;
-      case 'li':
-        content = (
-          <View style={styles.liRow}>
-            <Text style={{ color: paper.muted, fontSize: size, lineHeight: body.lineHeight, minWidth: 22 }}>{b.marker}</Text>
-            <View style={styles.flex}>{renderText(b, i, size, body)}</View>
-          </View>
-        );
-        break;
-      case 'code':
-        content = (
-          <ScrollView horizontal style={[styles.code, { backgroundColor: paper.element }]}>
-            <Text selectable style={{ color: paper.text, fontFamily: Fonts.mono, fontSize: size - 3 }}>
-              {b.text}
-            </Text>
-          </ScrollView>
-        );
-        break;
-      case 'image':
-        content = (
-          <Image
-            source={imageSource(b.src, item.url, headers)}
-            accessibilityLabel={b.alt || undefined}
-            contentFit="contain"
-            style={styles.image}
-            transition={150}
-          />
-        );
-        break;
-      case 'hr':
-        content = <View style={[styles.hr, { backgroundColor: paper.border }]} />;
-        break;
-      default:
-        content = renderText(b, i, size, body);
-    }
+  // Rows are re-read on every local change; only re-paint when a highlight actually changed.
+  const highlightsKey = JSON.stringify(item.highlights.map((h) => [h.id, h.text, h.color]));
+  const paintable = useMemo(
+    () => (JSON.parse(highlightsKey) as string[][]).map(([hid, text, color]) => ({ id: hid, text, color })),
+    [highlightsKey],
+  );
+  const byline = [item.siteName, item.author, item.readingMinutes ? `${item.readingMinutes} min` : ''].filter(Boolean).join(' · ');
 
-    return (
-      <View key={i} onLayout={(e) => (blockLayout.current[i] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height })}>
-        {content}
-        {notes.map((m) => (
-          <Pressable key={m.h.id} onPress={() => openHighlight(m.h)} accessibilityRole="button" accessibilityLabel="Edit note">
-            <ThemedText type="small" style={{ color: paper.muted, marginTop: Spacing.one }}>
-              ✎ {m.h.note}
-            </ThemedText>
-          </Pressable>
-        ))}
-      </View>
-    );
-  };
+  const panelQuote = current?.text ?? quote ?? '';
+  const activeInk = current?.color;
 
   return (
     <ThemeOverride.Provider value={theme}>
@@ -388,84 +317,85 @@ export default function ReaderScreen() {
           <View style={styles.bar}>
             <IconButton name="chevron-back" label="Back" color={paper.text} onPress={() => router.back()} />
             <View style={styles.barRight}>
-              <IconButton name={speaking ? 'stop-circle-outline' : 'headset-outline'} label={speaking ? 'Stop listening' : 'Listen'} color={paper.text} onPress={toggleSpeak} />
-              <IconButton name={item.favorited ? 'heart' : 'heart-outline'} label="Favorite" color={item.favorited ? '#C0502D' : paper.text} onPress={() => void setFavorited([item.id], !item.favorited)} />
-              <IconButton name={item.archived ? 'arrow-undo-outline' : 'archive-outline'} label={item.archived ? 'Move to inbox' : 'Archive'} color={paper.text} onPress={() => void setArchived([item.id], !item.archived)} />
-              <IconButton name="text-outline" label="Typography" color={paper.text} onPress={() => setType(true)} />
               <IconButton
-                name="ellipsis-horizontal"
-                label="Details"
-                color={paper.text}
-                onPress={() => {
-                  setArticleNote(item.note);
-                  setNewTag('');
-                  setDetails(true);
-                }}
+                name={speaking != null ? 'stop-circle-outline' : 'headset-outline'}
+                label={speaking != null ? 'Stop listening' : 'Listen'}
+                color={speaking != null ? paper.accent : paper.text}
+                onPress={toggleSpeak}
               />
+              <IconButton
+                name={item.favorited ? 'heart' : 'heart-outline'}
+                label={item.favorited ? 'Unfavorite' : 'Favorite'}
+                color={item.favorited ? paper.accent : paper.text}
+                onPress={() => void setFavorited([item.id], !item.favorited)}
+              />
+              <IconButton
+                name={item.archived ? 'arrow-undo-outline' : 'archive-outline'}
+                label={item.archived ? 'Move to inbox' : 'Archive'}
+                color={paper.text}
+                onPress={() => void setArchived([item.id], !item.archived)}
+              />
+              <IconButton name="text-outline" label="Typography" color={paper.text} onPress={() => setTypeSheet(true)} />
+              <IconButton name="ellipsis-horizontal" label="Details" color={paper.text} onPress={openDetails} />
             </View>
           </View>
 
-          <ScrollView
-            ref={scroll}
-            onScroll={onScroll}
-            scrollEventThrottle={64}
-            keyboardShouldPersistTaps="handled"
-            onLayout={(e) => (viewportH.current = e.nativeEvent.layout.height)}
-            onContentSizeChange={(_, h) => {
-              if (!restored.current && prefs.resume && savedProgress > 0 && savedProgress < 1 && h > viewportH.current) {
-                restored.current = true;
-                scroll.current?.scrollTo({ y: savedProgress * (h - viewportH.current), animated: false });
-              }
-            }}
-            contentContainerStyle={[styles.content, { paddingBottom: (panelOpen ? panelH : 0) + Spacing.six }]}>
-            <View style={styles.column} onLayout={(e) => (columnY.current = e.nativeEvent.layout.y)}>
-              <Pressable onPress={() => WebBrowser.openBrowserAsync(item.url)} accessibilityRole="link">
-                <ThemedText type="caption" style={{ color: paper.muted }}>
-                  {item.siteName}
-                  {item.author ? ` · ${item.author}` : ''}
-                  {item.readingMinutes ? ` · ${item.readingMinutes} min` : ''}
-                </ThemedText>
-              </Pressable>
-              <ThemedText selectable style={{ color: paper.text, fontFamily: Fonts.serif, fontSize: prefs.fontSize + 12, lineHeight: (prefs.fontSize + 12) * 1.2, fontWeight: '700' }}>
+          {missingBody ? (
+            <View style={styles.status}>
+              <ThemedText type="serif" style={{ color: paper.text }}>
                 {item.title}
               </ThemedText>
-
-              {missingBody ? (
-                <View style={styles.status}>
-                  <ThemedText style={{ color: paper.muted }}>
-                    {fetchState === 'failed'
-                      ? `Could not fetch the full text${fetchError ? `: ${fetchError}` : '.'}`
-                      : 'Fetching the full text…'}
-                  </ThemedText>
-                  {fetchState === 'failed' ? (
-                    <Button
-                      label="Try again"
-                      kind="plain"
-                      onPress={() => {
-                        setFetchState('loading');
-                        void fetchBody(id).then((err) => {
-                          setFetchError(err);
-                          setFetchState(err ? 'failed' : 'idle');
-                        });
-                      }}
-                    />
-                  ) : null}
-                </View>
-              ) : blocks.length === 0 ? (
-                <ThemedText style={{ color: paper.muted }}>There is no readable text in this article.</ThemedText>
-              ) : (
-                blocks.map(renderBlock)
-              )}
-
+              <ThemedText style={{ color: paper.muted }}>
+                {fetchState === 'failed' ? `Could not fetch the full text${fetchError ? `: ${fetchError}` : '.'}` : 'Fetching the full text…'}
+              </ThemedText>
+              {fetchState === 'failed' ? <Button label="Try again" kind="plain" onPress={loadBody} /> : null}
               <Button label="Open original" kind="plain" onPress={() => WebBrowser.openBrowserAsync(item.url)} />
             </View>
-          </ScrollView>
+          ) : (
+            <ReaderPage
+              html={item.contentHtml}
+              articleUrl={item.url}
+              apiOrigin={API_URL}
+              title={item.title}
+              byline={byline}
+              highlights={paintable}
+              activeId={editing}
+              inks={HighlightColors}
+              look={look}
+              initialProgress={prefs.resume ? savedProgress : 0}
+              bottomInset={panelOpen ? panelH : 0}
+              clearSelection={clearSel}
+              speaking={speaking}
+              archived={item.archived}
+              favorited={item.favorited}
+              {...page}
+            />
+          )}
 
           {panelOpen ? null : (
             <View style={[styles.progress, { backgroundColor: paper.muted + '33', marginBottom: insets.bottom }]}>
               <View style={{ height: 2, width: `${readFraction * 100}%`, backgroundColor: paper.accent }} />
             </View>
           )}
+
+          {undo && !panelOpen ? (
+            <View style={[styles.toast, { backgroundColor: paper.text, bottom: insets.bottom + Spacing.three }]}>
+              <ThemedText type="small" style={{ color: paper.bg }}>
+                Highlight removed
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => {
+                  void restoreHighlight(item.id, undo);
+                  setUndo(null);
+                }}>
+                <ThemedText type="smallBold" style={{ color: paper.bg }}>
+                  Undo
+                </ThemedText>
+              </Pressable>
+            </View>
+          ) : null}
 
           {panelOpen ? (
             <Animated.View
@@ -475,66 +405,75 @@ export default function ReaderScreen() {
               style={[styles.panel, { backgroundColor: paper.element, borderTopColor: paper.border, paddingBottom: insets.bottom + Spacing.three }]}>
               <View style={styles.panelHead}>
                 <ThemedText type="smallBold" style={{ color: paper.text }}>
-                  {current ? 'Highlight' : 'Tap more sentences to extend'}
+                  {current ? 'Highlight' : 'Highlight selection'}
                 </ThemedText>
                 <IconButton name="close" label="Cancel" color={paper.muted} onPress={closePanel} />
               </View>
-              <ThemedText numberOfLines={2} style={[styles.quote, { color: paper.muted, fontFamily: Fonts.serif }]}>
-                “{panelText}”
+              <ThemedText numberOfLines={3} style={[styles.quote, { color: paper.muted }]}>
+                “{panelQuote}”
               </ThemedText>
-              <View style={styles.rowWrap}>
-                {(Object.keys(HighlightColors) as HighlightColor[]).map((c) => (
-                  <Pressable
-                    key={c}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Highlight ${c}`}
-                    accessibilityState={{ selected: current?.color === c }}
-                    onPress={() => applyColor(c)}
-                    style={[styles.swatch, { backgroundColor: HighlightSwatches[c], borderColor: current?.color === c ? paper.text : paper.border }]}
-                  />
-                ))}
-                <View style={styles.spacer} />
-                <IconButton name={noteOpen ? 'create' : 'create-outline'} label="Add note" color={paper.text} onPress={() => setNoteOpen((v) => !v)} />
+              <View style={styles.inkRow}>
+                {INKS.map((c) => {
+                  const on = current ? activeInk === c : prefs.ink === c;
+                  return (
+                    <Pressable
+                      key={c}
+                      accessibilityRole="button"
+                      accessibilityLabel={current ? `Change to ${c}` : `Highlight in ${c}`}
+                      accessibilityState={{ selected: on }}
+                      onPress={() => applyInk(c)}
+                      style={({ pressed }) => [
+                        styles.ink,
+                        { borderColor: on ? paper.text : paper.border, backgroundColor: paper.bg, opacity: pressed ? 0.6 : 1 },
+                      ]}>
+                      <View style={[styles.inkDot, { backgroundColor: HighlightSwatches[c] }]} />
+                      <ThemedText type="small" style={{ color: paper.text }}>
+                        {inkLabel(c)}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={styles.tools}>
+                <IconButton name={noteOpen ? 'create' : 'create-outline'} label="Note" color={paper.text} onPress={() => setNoteOpen((v) => !v)} />
                 <IconButton name="copy-outline" label="Copy" color={paper.text} onPress={copy} />
-                {current ? (
-                  <IconButton
-                    name="trash-outline"
-                    label="Remove highlight"
-                    color={theme.danger}
-                    onPress={() => {
-                      void removeHighlight(item.id, current.id);
-                      closePanel();
-                    }}
-                  />
-                ) : (
-                  <IconButton name="reorder-four-outline" label="Select whole paragraph" color={paper.text} onPress={selectParagraph} />
-                )}
+                {current ? <IconButton name="trash-outline" label="Remove highlight" color={theme.danger} onPress={remove} /> : null}
               </View>
               {noteOpen ? (
                 <View style={styles.noteRow}>
-                  <Field placeholder="Add a note (optional)" value={note} onChangeText={setNote} multiline autoFocus={!current?.note} style={styles.flex} />
-                  {current ? <Button label="Save" onPress={() => applyColor(current.color)} /> : null}
+                  <Field
+                    placeholder="Add a note (optional)"
+                    value={note}
+                    onChangeText={setNote}
+                    maxLength={HIGHLIGHT_NOTE_MAX}
+                    multiline
+                    autoFocus={!current?.note}
+                    style={styles.flex}
+                  />
+                  {current ? <Button label="Save" onPress={saveNote} /> : null}
                 </View>
               ) : null}
             </Animated.View>
           ) : null}
         </KeyboardAvoidingView>
 
-        <Sheet visible={type} onClose={() => setType(false)} title="Typography">
+        <Sheet visible={typeSheet} onClose={() => setTypeSheet(false)} title="Typography">
           <View style={styles.rowWrap}>
-            <Chip label="Serif" selected={prefs.serif} onPress={() => setPrefs({ serif: true })} />
-            <Chip label="Sans" selected={!prefs.serif} onPress={() => setPrefs({ serif: false })} />
+            {READER_FONT_IDS.map((f) => (
+              <Chip key={f} label={READER_FONTS[f].label} selected={prefs.font === f} onPress={() => setPrefs({ font: f })} />
+            ))}
           </View>
           <View style={styles.rowWrap}>
-            <Chip label="A−" onPress={() => setPrefs({ fontSize: Math.max(14, prefs.fontSize - 1) })} />
+            <Chip label="A−" onPress={() => setPrefs({ fontSize: Math.max(FONT_SIZE.min, prefs.fontSize - 1) })} />
             <ThemedText>{prefs.fontSize}pt</ThemedText>
-            <Chip label="A+" onPress={() => setPrefs({ fontSize: Math.min(30, prefs.fontSize + 1) })} />
+            <Chip label="A+" onPress={() => setPrefs({ fontSize: Math.min(FONT_SIZE.max, prefs.fontSize + 1) })} />
             <Chip label="Tight" selected={prefs.lineHeight === 1.4} onPress={() => setPrefs({ lineHeight: 1.4 })} />
+            <Chip label="Normal" selected={prefs.lineHeight === 1.6} onPress={() => setPrefs({ lineHeight: 1.6 })} />
             <Chip label="Roomy" selected={prefs.lineHeight === 1.8} onPress={() => setPrefs({ lineHeight: 1.8 })} />
           </View>
           <View style={styles.rowWrap}>
-            {(Object.keys(Papers) as PaperTone[]).map((p) => (
-              <Chip key={p} label={p[0].toUpperCase() + p.slice(1)} selected={prefs.paper === p} onPress={() => setPrefs({ paper: p })} />
+            {PAPER_TONES.map((p) => (
+              <Chip key={p} label={paperLabel(p)} selected={prefs.paper === p} onPress={() => setPrefs({ paper: p })} />
             ))}
           </View>
         </Sheet>
@@ -573,6 +512,16 @@ export default function ReaderScreen() {
             }}
           />
           <Button
+            label="Copy link"
+            kind="plain"
+            icon="link-outline"
+            onPress={() => {
+              void Clipboard.setStringAsync(item.url);
+              setDetails(false);
+            }}
+          />
+          <Button label="Open original" kind="plain" icon="open-outline" onPress={() => WebBrowser.openBrowserAsync(item.url)} />
+          <Button
             label="Delete article"
             kind="danger"
             onPress={() => {
@@ -590,12 +539,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.two },
   barRight: { flexDirection: 'row', alignItems: 'center' },
-  content: { paddingHorizontal: Spacing.four, alignItems: 'center' },
-  column: { width: '100%', maxWidth: MaxContentWidth, gap: Spacing.three },
   progress: { height: 2 },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
-  spacer: { flex: 1 },
-  swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2 },
+  status: { gap: Spacing.three, padding: Spacing.four },
   panel: {
     position: 'absolute',
     left: 0,
@@ -610,11 +556,28 @@ const styles = StyleSheet.create({
   },
   panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   quote: { fontSize: 15, lineHeight: 21, fontStyle: 'italic' },
+  inkRow: { flexDirection: 'row', gap: Spacing.two },
+  ink: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  inkDot: { width: 16, height: 16, borderRadius: 8 },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   noteRow: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.two },
-  quoteBar: { borderLeftWidth: 3, paddingLeft: Spacing.three },
-  liRow: { flexDirection: 'row', gap: Spacing.one, paddingLeft: Spacing.two },
-  code: { borderRadius: 8, padding: Spacing.three },
-  image: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8 },
-  hr: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.two },
-  status: { gap: Spacing.two, paddingVertical: Spacing.three },
+  toast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: 999,
+  },
 });
