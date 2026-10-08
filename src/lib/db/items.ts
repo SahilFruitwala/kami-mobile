@@ -108,6 +108,13 @@ export async function getItem(id: string): Promise<LocalItem | null> {
   return r ? { ...toSummary(r), contentHtml: r.content_html } : null;
 }
 
+/** Article count and the bytes their bodies take up locally (approximate; UTF-16 length). */
+export async function storageStats(): Promise<{ items: number; bodyChars: number }> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ n: number; chars: number | null }>('SELECT COUNT(*) AS n, SUM(length(content_html)) AS chars FROM items');
+  return { items: r?.n ?? 0, bodyChars: r?.chars ?? 0 };
+}
+
 export async function countItems(): Promise<number> {
   const db = await getDb();
   return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM items'))?.n ?? 0;

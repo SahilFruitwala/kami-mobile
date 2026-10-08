@@ -227,7 +227,7 @@ function BookProgress({ item }: { item: ShelfItem }) {
         <Button label="Save" onPress={save} />
       </View>
       {error ? (
-        <ThemedText type="small" style={{ color: '#C0392B' }}>
+        <ThemedText type="small" themeColor="danger">
           {error}
         </ThemedText>
       ) : null}

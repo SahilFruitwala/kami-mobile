@@ -1,22 +1,10 @@
-import { storage } from './storage';
-import { Appearance } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import type { PaperTone } from '@/constants/theme';
 import { seed } from './seed';
 import { episodeKey, seriesStatus, totalEpisodes } from './shelves';
+import { storage } from './storage';
 import type { Db, ShelfItem, ShelfStatus } from './types';
-
-export type ThemePref = 'system' | 'light' | 'dark';
-
-export type Prefs = {
-  theme: ThemePref;
-  paper: PaperTone;
-  serif: boolean;
-  fontSize: number;
-  lineHeight: number;
-};
 
 type Actions = {
   // Shelves
@@ -30,18 +18,11 @@ type Actions = {
   setEpisodesWatched: (id: string, watched: boolean, season?: number) => void;
   /** Books: current page (and page count when known). */
   setBookProgress: (id: string, page: number, total?: number) => void;
-  // Prefs / settings
-  setPrefs: (patch: Partial<Prefs>) => void;
-  resetData: () => void;
 };
 
-type State = Db & { prefs: Prefs } & Actions;
+type State = Db & Actions;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-
-export function applyTheme(pref: ThemePref) {
-  Appearance.setColorScheme(pref === 'system' ? 'unspecified' : pref);
-}
 
 /** Apply a new watched-episode set, keeping progress/total/status in step (series status is derived). */
 function withEpisodes(item: ShelfItem, watched: string[]): ShelfItem {
@@ -70,8 +51,6 @@ function migrateShelves(items: ShelfItem[]): ShelfItem[] {
   });
 }
 
-const defaultPrefs: Prefs = { theme: 'system', paper: 'paper', serif: true, fontSize: 18, lineHeight: 1.6 };
-
 /**
  * Local store standing in for the KAMI backend. Every data mutation lives here so it can be
  * swapped for API calls (+ an outbox for offline writes) without touching screens.
@@ -80,7 +59,6 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       ...seed,
-      prefs: defaultPrefs,
 
       addShelfItem: (item) => set((s) => ({ shelves: [{ ...item, id: uid(), createdAt: Date.now() }, ...s.shelves] })),
       patchShelfItem: (id, patch) =>
@@ -122,12 +100,6 @@ export const useStore = create<State>()(
             return { ...i, progress, total: count, status, completedAt: status === 'done' ? (i.completedAt ?? Date.now()) : undefined };
           }),
         })),
-
-      setPrefs: (patch) => {
-        if (patch.theme) applyTheme(patch.theme);
-        set((s) => ({ prefs: { ...s.prefs, ...patch } }));
-      },
-      resetData: () => set({ ...seed }),
     }),
     {
       name: 'kami-store',
@@ -138,13 +110,7 @@ export const useStore = create<State>()(
         return state as State;
       },
       storage: createJSONStorage(() => storage),
-      partialize: ({ shelves, prefs }) => ({
-        shelves,
-        prefs,
-      }),
-      onRehydrateStorage: () => (state) => {
-        if (state) applyTheme(state.prefs.theme);
-      },
+      partialize: ({ shelves }) => ({ shelves }),
     },
   ),
 );

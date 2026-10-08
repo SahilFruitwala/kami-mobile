@@ -35,7 +35,8 @@ export class NetworkError extends Error {
 type QueryValue = string | number | boolean | null | undefined;
 export type Query = Record<string, QueryValue>;
 
-type TokenProvider = () => Promise<string | null>;
+/** `fresh` asks for a newly minted token instead of the cached one (used after a 401). */
+type TokenProvider = (opts?: { fresh?: boolean }) => Promise<string | null>;
 let getToken: TokenProvider = async () => null;
 let onUnauthorized: (() => void) | null = null;
 
@@ -60,8 +61,8 @@ function buildUrl(path: string, query?: Query): string {
   return `${API_URL}${path}${qs ? `?${qs}` : ''}`;
 }
 
-export async function authHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
-  const token = await getToken();
+export async function authHeaders(extra?: Record<string, string>, opts?: { fresh?: boolean }): Promise<Record<string, string>> {
+  const token = await getToken(opts);
   return { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra };
 }
 
@@ -76,7 +77,7 @@ async function request<T>(method: string, path: string, opts: { query?: Query; b
   try {
     res = await fetch(buildUrl(path, opts.query), {
       method,
-      headers: await authHeaders(hasBody ? { 'content-type': 'application/json' } : undefined),
+      headers: await authHeaders(hasBody ? { 'content-type': 'application/json' } : undefined, { fresh: retried }),
       body: hasBody ? JSON.stringify(opts.body) : undefined,
       signal: timeout.signal,
     });
@@ -87,6 +88,7 @@ async function request<T>(method: string, path: string, opts: { query?: Query; b
   }
 
   if (res.status === 204) return undefined as T;
+  // The cached token may have expired in flight: retry once with a freshly minted one.
   if (res.status === 401 && !retried) return request<T>(method, path, opts, true);
 
   const payload: unknown = await res.json().catch(() => null);

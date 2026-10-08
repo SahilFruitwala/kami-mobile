@@ -11,6 +11,8 @@ export type OutboxOp =
   | { kind: 'folder.remove'; id: string };
 
 export type OutboxRow = { seq: number; op: OutboxOp; attempts: number; lastError: string | null; failed: boolean; createdAt: number };
+/** A failed row plus the title of the article it touches (null for folder ops or a deleted article). */
+export type FailedRow = OutboxRow & { itemTitle: string | null };
 
 type DbRow = { seq: number; kind: string; item_id: string | null; payload_json: string; attempts: number; last_error: string | null; failed: number; created_at: number };
 
@@ -84,9 +86,12 @@ export async function pendingCount(): Promise<number> {
   return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM outbox WHERE failed = 0'))?.n ?? 0;
 }
 
-export async function listFailed(): Promise<OutboxRow[]> {
+export async function listFailed(): Promise<FailedRow[]> {
   const db = await getDb();
-  return (await db.getAllAsync<DbRow>('SELECT * FROM outbox WHERE failed = 1 ORDER BY seq ASC')).map(toRow);
+  const rows = await db.getAllAsync<DbRow & { title: string | null }>(
+    'SELECT o.*, i.title FROM outbox o LEFT JOIN items i ON i.id = o.item_id WHERE o.failed = 1 ORDER BY o.seq ASC',
+  );
+  return rows.map((r) => ({ ...toRow(r), itemTitle: r.title }));
 }
 
 export async function retryFailed(seq?: number) {

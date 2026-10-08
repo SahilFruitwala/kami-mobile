@@ -162,7 +162,7 @@ export function Button({
 }) {
   const theme = useTheme();
   const bg = kind === 'primary' ? theme.accent : theme.backgroundElement;
-  const fg = kind === 'primary' ? '#fff' : kind === 'danger' ? '#C0392B' : theme.text;
+  const fg = kind === 'primary' ? '#fff' : kind === 'danger' ? theme.danger : theme.text;
   return (
     <Pressable
       accessibilityRole="button"

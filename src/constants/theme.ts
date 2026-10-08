@@ -12,6 +12,7 @@ export const Colors = {
     textSecondary: '#7A7266',
     accent: '#B5502D',
     border: '#E4DDCC',
+    danger: '#B23A2B',
   },
   dark: {
     text: '#ECE7DD',
@@ -21,6 +22,7 @@ export const Colors = {
     textSecondary: '#A39B8D',
     accent: '#E08A64',
     border: '#2F2C27',
+    danger: '#E8735F',
   },
 } as const;
 
@@ -35,6 +37,8 @@ export const Papers = {
   night: { bg: '#121110', text: '#D8D3C8', muted: '#8C867A', element: '#1E1C1A', selected: '#2A2724', border: '#2F2C27', accent: '#E08A64' },
 } as const;
 export type PaperTone = keyof typeof Papers;
+export const PAPER_TONES = Object.keys(Papers) as PaperTone[];
+export const paperLabel = (p: PaperTone) => p[0].toUpperCase() + p.slice(1);
 
 /** A paper tone expressed as an app theme, so sheets and controls in the reader match the page. */
 export function paperTheme(tone: PaperTone): Theme {
@@ -47,6 +51,7 @@ export function paperTheme(tone: PaperTone): Theme {
     textSecondary: p.muted,
     accent: p.accent,
     border: p.border,
+    danger: tone === 'night' ? Colors.dark.danger : Colors.light.danger,
   };
 }
 

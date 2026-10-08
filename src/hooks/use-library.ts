@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Folder } from '@/lib/api/types';
 import { onDbChange } from '@/lib/db';
-import { getItem, getProgress, listFolders, listItems, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
-import { listFailed, pendingCount, type OutboxRow } from '@/lib/db/outbox';
+import { getItem, getProgress, listFolders, listItems, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
+import { listFailed, pendingCount, type FailedRow } from '@/lib/db/outbox';
+import { lastSyncAt } from '@/lib/sync/bootstrap';
 
 /** Run a local-db query and re-run it whenever local data changes. `data` is undefined until the first result. */
 export function useDbQuery<T>(query: () => Promise<T>, deps: readonly unknown[]): { data: T | undefined; error: Error | null } {
@@ -45,7 +46,11 @@ export const useFolders = () => useDbQuery<Folder[]>(listFolders, []);
 
 export const usePendingWrites = () => useDbQuery<number>(pendingCount, []);
 
-export const useFailedWrites = () => useDbQuery<OutboxRow[]>(listFailed, []);
+export const useFailedWrites = () => useDbQuery<FailedRow[]>(listFailed, []);
+
+export const useLastSync = () => useDbQuery<number | null>(lastSyncAt, []);
+
+export const useStorageStats = () => useDbQuery(storageStats, []);
 
 /** Saved reading position (0..1) for one item; read once on mount (writes happen from the reader). */
 export const useSavedProgress = (id: string) => useDbQuery<number>(() => getProgress(id), [id]);

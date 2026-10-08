@@ -181,7 +181,7 @@ function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => v
         onSubmitEditing={submit}
       />
       {add.isError ? (
-        <ThemedText type="small" selectable style={{ color: '#C0392B' }}>
+        <ThemedText type="small" selectable themeColor="danger">
           {errorText(add.error)}
         </ThemedText>
       ) : null}
