@@ -53,11 +53,10 @@ function RootNavigator() {
   const { ready, signedIn } = useAuthState();
   const onboarded = usePrefs((s) => s.prefs.onboarded);
 
+  // The splash covers the screens until the session is known (Expo Router's documented pattern).
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
-
-  if (!ready) return null;
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

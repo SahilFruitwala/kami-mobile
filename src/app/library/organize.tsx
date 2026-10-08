@@ -74,7 +74,7 @@ export default function OrganizeScreen() {
               first={i === 0}
               title={f.name}
               detail={plural(counts?.[f.id] ?? 0)}
-              onPress={() => router.push({ pathname: '/', params: { folder: f.id } })}
+              onPress={() => router.dismissTo({ pathname: '/', params: { folder: f.id } })}
               onEdit={() => edit({ kind: 'folder', id: f.id, name: f.name })}
               onRemove={() => confirmRemoveFolder(f.id, f.name)}
             />
@@ -97,7 +97,7 @@ export default function OrganizeScreen() {
               first={i === 0}
               title={`#${t.tag}`}
               detail={plural(t.count)}
-              onPress={() => router.push({ pathname: '/', params: { tag: t.tag } })}
+              onPress={() => router.dismissTo({ pathname: '/', params: { tag: t.tag } })}
               onEdit={() => edit({ kind: 'tag', name: t.tag })}
               onRemove={() => confirmRemoveTag(t.tag, t.count)}
             />
