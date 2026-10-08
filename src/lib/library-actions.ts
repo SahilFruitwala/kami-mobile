@@ -56,6 +56,17 @@ function articleToItem(a: Article, extras: Partial<LibraryItem> = {}): LibraryIt
   };
 }
 
+/** Keep an article the server already extracted (e.g. built from a feed entry). Returns its local id. */
+export async function saveExtracted(article: Article): Promise<string> {
+  const existing = await findItemIdByUrl(article.canonicalUrl || article.url);
+  if (existing) return existing;
+  const item = articleToItem(article);
+  await upsertItems([{ ...item, pending: false }]);
+  await enqueue({ kind: 'item.upsert', itemId: item.id });
+  kick();
+  return item.id;
+}
+
 /** A link we couldn't extract (offline / failed): title from the URL, body filled in later. */
 function linkOnlyItem(href: string): LibraryItem {
   const u = new URL(href);

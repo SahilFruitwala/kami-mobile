@@ -1,16 +1,3 @@
-export type FeedEntry = {
-  id: string;
-  feedId: string;
-  title: string;
-  url: string;
-  summary: string;
-  publishedAt: number;
-  read: boolean;
-  saved: boolean;
-};
-
-export type Feed = { id: string; title: string; url: string };
-
 export type ShelfKind = 'movie' | 'series' | 'book' | 'wishlist';
 /** Mirrors the web's `to_try | in_progress | done | abandoned`. */
 export type ShelfStatus = 'planned' | 'active' | 'done' | 'abandoned';
@@ -45,7 +32,5 @@ export type ShelfItem = {
 };
 
 export type Db = {
-  feeds: Feed[];
-  entries: FeedEntry[];
   shelves: ShelfItem[];
 };

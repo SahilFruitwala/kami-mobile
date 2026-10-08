@@ -1,5 +1,6 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
@@ -7,6 +8,7 @@ import { Colors } from '@/constants/theme';
 import { AuthGate } from '@/lib/auth/gate';
 import { AuthProvider, authEnabled } from '@/lib/auth/provider';
 import { seedDevData } from '@/lib/dev-seed';
+import { queryClient } from '@/lib/query-client';
 import { startOutboxTriggers } from '@/lib/sync/outbox-runner';
 
 export default function RootLayout() {
@@ -27,12 +29,14 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       <AuthProvider>
         <AuthGate>
+          <QueryClientProvider client={queryClient}>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="article/[id]" />
             <Stack.Screen name="shelves/[kind]/[id]" />
             <Stack.Screen name="add" options={{ presentation: 'modal' }} />
           </Stack>
+          </QueryClientProvider>
         </AuthGate>
       </AuthProvider>
     </ThemeProvider>

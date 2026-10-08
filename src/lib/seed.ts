@@ -4,42 +4,6 @@ const day = 86_400_000;
 const now = Date.now();
 
 export const seed: Db = {
-  feeds: [
-    { id: 'f1', title: 'The Daily Page', url: 'https://example.com/feed.xml' },
-    { id: 'f2', title: 'Slow Tech Weekly', url: 'https://example.org/rss' },
-  ],
-  entries: [
-    {
-      id: 'e1',
-      feedId: 'f1',
-      title: 'What we learned from a year of reading offline',
-      url: 'https://example.com/offline-year',
-      summary: 'A retrospective on reading without a connection and what changed.',
-      publishedAt: now - 3_600_000 * 5,
-      read: false,
-      saved: false,
-    },
-    {
-      id: 'e2',
-      feedId: 'f1',
-      title: 'Typefaces for long reads',
-      url: 'https://example.com/typefaces',
-      summary: 'Serif or sans? A short tour of what holds up past the first page.',
-      publishedAt: now - day,
-      read: false,
-      saved: false,
-    },
-    {
-      id: 'e3',
-      feedId: 'f2',
-      title: 'Notes on calm software',
-      url: 'https://example.org/calm',
-      summary: 'Software that does less, deliberately.',
-      publishedAt: now - 2 * day,
-      read: true,
-      saved: false,
-    },
-  ],
   shelves: [
     {
       id: 's1',

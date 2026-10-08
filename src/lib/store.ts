@@ -5,9 +5,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { PaperTone } from '@/constants/theme';
 import { seed } from './seed';
-import { saveLink } from './library-actions';
 import { episodeKey, seriesStatus, totalEpisodes } from './shelves';
-import type { Db, FeedEntry, Feed, ShelfItem, ShelfStatus } from './types';
+import type { Db, ShelfItem, ShelfStatus } from './types';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 
@@ -20,11 +19,6 @@ export type Prefs = {
 };
 
 type Actions = {
-  // Feeds
-  addFeed: (url: string) => void;
-  markEntry: (id: string, read: boolean) => void;
-  markAllRead: () => void;
-  saveEntry: (id: string) => void;
   // Shelves
   addShelfItem: (item: Omit<ShelfItem, 'id'>) => void;
   patchShelfItem: (id: string, patch: Partial<ShelfItem>) => void;
@@ -44,17 +38,6 @@ type Actions = {
 type State = Db & { prefs: Prefs } & Actions;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-
-export function normalizeUrl(raw: string): URL | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const u = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    return u.hostname.includes('.') ? u : null;
-  } catch {
-    return null;
-  }
-}
 
 export function applyTheme(pref: ThemePref) {
   Appearance.setColorScheme(pref === 'system' ? 'unspecified' : pref);
@@ -98,22 +81,6 @@ export const useStore = create<State>()(
     (set, get) => ({
       ...seed,
       prefs: defaultPrefs,
-
-      addFeed: (raw) => {
-        const url = normalizeUrl(raw);
-        if (!url || get().feeds.some((f) => f.url === url.href)) return;
-        const feed: Feed = { id: uid(), title: url.hostname.replace(/^www\./, ''), url: url.href };
-        set((s) => ({ feeds: [...s.feeds, feed] }));
-      },
-      markEntry: (id, read) =>
-        set((s) => ({ entries: s.entries.map((e) => (e.id === id ? { ...e, read } : e)) })),
-      markAllRead: () => set((s) => ({ entries: s.entries.map((e): FeedEntry => ({ ...e, read: true })) })),
-      saveEntry: (id) => {
-        const entry = get().entries.find((e) => e.id === id);
-        if (!entry) return;
-        void saveLink(entry.url);
-        set((s) => ({ entries: s.entries.map((e) => (e.id === id ? { ...e, saved: true, read: true } : e)) }));
-      },
 
       addShelfItem: (item) => set((s) => ({ shelves: [{ ...item, id: uid(), createdAt: Date.now() }, ...s.shelves] })),
       patchShelfItem: (id, patch) =>
@@ -171,9 +138,7 @@ export const useStore = create<State>()(
         return state as State;
       },
       storage: createJSONStorage(() => storage),
-      partialize: ({ feeds, entries, shelves, prefs }) => ({
-        feeds,
-        entries,
+      partialize: ({ shelves, prefs }) => ({
         shelves,
         prefs,
       }),

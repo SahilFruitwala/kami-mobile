@@ -121,6 +121,17 @@ export function Empty({ icon, title, hint }: { icon: IconName; title: string; hi
   );
 }
 
+/** Shown by server-backed tabs when no account / API address is configured. */
+export function NeedsAccount({ what }: { what: string }) {
+  return (
+    <Empty
+      icon="cloud-offline-outline"
+      title="Connect your KAMI account"
+      hint={`${what} come from your account. Add EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY and EXPO_PUBLIC_API_URL to .env and sign in.`}
+    />
+  );
+}
+
 /** A slim one-line status strip (sync state, offline, etc.). */
 export function Notice({ icon, text }: { icon: IconName; text: string }) {
   const theme = useTheme();
