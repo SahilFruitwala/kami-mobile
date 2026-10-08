@@ -33,7 +33,7 @@ export default function VaultScreen() {
         data={sorted}
         keyExtractor={(h) => h.id}
         contentContainerStyle={sorted.length ? { padding: Spacing.three, gap: Spacing.three } : { flex: 1 }}
-        ListEmptyComponent={<Empty icon="bookmarks-outline" title="No highlights yet" hint="Long-press a paragraph while reading to keep it here." />}
+        ListEmptyComponent={<Empty icon="bookmarks-outline" title="No highlights yet" hint="Long-press a sentence while reading to keep it here." />}
         renderItem={({ item }) => (
           <Pressable
             accessibilityRole="button"

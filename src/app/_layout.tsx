@@ -18,6 +18,7 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="article/[id]" />
+        <Stack.Screen name="shelves/[kind]/[id]" />
         <Stack.Screen name="add" options={{ presentation: 'modal' }} />
       </Stack>
     </ThemeProvider>

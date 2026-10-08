@@ -3,12 +3,18 @@
  * https://docs.expo.dev/guides/color-schemes/
  */
 
-import { Colors } from '@/constants/theme';
+import { createContext, useContext } from 'react';
+
+import { Colors, type Theme } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
-export function useTheme() {
+/** Overrides the app theme for a subtree (the reader uses it to follow the paper tone). */
+export const ThemeOverride = createContext<Theme | null>(null);
+
+export function useTheme(): Theme {
+  const override = useContext(ThemeOverride);
   const scheme = useColorScheme();
   const theme = scheme === 'unspecified' ? 'light' : scheme;
 
-  return Colors[theme];
+  return override ?? Colors[theme];
 }

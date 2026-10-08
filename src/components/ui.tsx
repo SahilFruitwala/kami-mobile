@@ -1,16 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
+  Animated,
+  Easing,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -122,12 +127,14 @@ export function Button({
   kind = 'primary',
   disabled,
   style,
+  icon,
 }: {
   label: string;
   onPress: () => void;
   kind?: 'primary' | 'plain' | 'danger';
   disabled?: boolean;
   style?: ViewStyle;
+  icon?: IconName;
 }) {
   const theme = useTheme();
   const bg = kind === 'primary' ? theme.accent : theme.backgroundElement;
@@ -142,6 +149,7 @@ export function Button({
         { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
         style,
       ]}>
+      {icon ? <Ionicons name={icon} size={16} color={fg} /> : null}
       <ThemedText type="smallBold" style={{ color: fg }}>
         {label}
       </ThemedText>
@@ -166,7 +174,11 @@ export function Field(props: TextInputProps) {
   );
 }
 
-/** Bottom sheet style modal. */
+/**
+ * Bottom sheet. The scrim fades in on its own while the panel slides up, so the page behind is
+ * only lightly dimmed (never slid along with the panel). Lifts above the keyboard and scrolls
+ * when its content is taller than the screen. Inherits a `ThemeOverride` (e.g. the reader's paper tone).
+ */
 export function Sheet({
   visible,
   onClose,
@@ -179,15 +191,50 @@ export function Sheet({
   children: ReactNode;
 }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [mounted, setMounted] = useState(visible);
+  const [progress] = useState(() => new Animated.Value(0));
+  if (visible && !mounted) setMounted(true);
+
+  useEffect(() => {
+    if (!mounted) return;
+    Animated.timing(progress, {
+      toValue: visible ? 1 : 0,
+      duration: visible ? 260 : 180,
+      easing: visible ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished && !visible) setMounted(false);
+    });
+  }, [visible, mounted, progress]);
+
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: theme.background }]}>
-        <View style={styles.sheetBody}>
-          <ThemedText type="heading">{title}</ThemedText>
-          {children}
-        </View>
-      </SafeAreaView>
+    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetRoot}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: progress }]}>
+          <Pressable style={styles.flex} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.sheet,
+            { backgroundColor: theme.background, borderColor: theme.border, maxHeight: height * 0.85, transform: [{ translateY }] },
+          ]}>
+          <View style={[styles.grabber, { backgroundColor: theme.textSecondary }]} />
+          <View style={styles.sheetHeader}>
+            <ThemedText type="heading">{title}</ThemedText>
+            <IconButton name="close" label="Close" color={theme.textSecondary} onPress={onClose} />
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+            contentContainerStyle={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, Spacing.three) + Spacing.two }]}>
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -220,9 +267,27 @@ const styles = StyleSheet.create({
   chipRow: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.five, flex: 1 },
   center: { textAlign: 'center' },
-  button: { paddingVertical: 12, paddingHorizontal: 18, borderRadius: 12, alignItems: 'center' },
+  button: { flexDirection: 'row', gap: 6, paddingVertical: 12, paddingHorizontal: 18, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
-  backdrop: { flex: 1, backgroundColor: '#0006' },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-  sheetBody: { padding: Spacing.four, gap: Spacing.three },
+  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  scrim: { backgroundColor: 'rgba(20, 16, 12, 0.28)' },
+  sheet: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 0,
+  },
+  grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginTop: Spacing.two, opacity: 0.4 },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: Spacing.four,
+    paddingRight: Spacing.three,
+    paddingTop: Spacing.two,
+  },
+  sheetBody: { paddingHorizontal: Spacing.four, paddingTop: Spacing.two, gap: Spacing.three },
 });
