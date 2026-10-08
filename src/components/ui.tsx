@@ -1,0 +1,228 @@
+import { Ionicons } from '@expo/vector-icons';
+import { type ReactNode } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { ThemedText } from './themed-text';
+
+export type IconName = keyof typeof Ionicons.glyphMap;
+
+/** Page wrapper: safe area, large title, optional right-hand actions. */
+export function Screen({
+  title,
+  right,
+  children,
+  scroll = false,
+}: {
+  title?: string;
+  right?: ReactNode;
+  children: ReactNode;
+  scroll?: boolean;
+}) {
+  const theme = useTheme();
+  const Body = scroll ? ScrollView : View;
+  return (
+    <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: theme.background }]}>
+      <View style={styles.page}>
+        {title ? (
+          <View style={styles.header}>
+            <ThemedText type="title">{title}</ThemedText>
+            <View style={styles.row}>{right}</View>
+          </View>
+        ) : null}
+        <Body style={styles.flex} {...(scroll ? { contentContainerStyle: styles.scrollContent } : {})}>
+          {children}
+        </Body>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+export function IconButton({
+  name,
+  onPress,
+  label,
+  active,
+  color,
+}: {
+  name: IconName;
+  onPress: () => void;
+  label: string;
+  active?: boolean;
+  color?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.5 }]}>
+      <Ionicons name={name} size={22} color={color ?? (active ? theme.accent : theme.text)} />
+    </Pressable>
+  );
+}
+
+export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress?: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!selected }}
+      onPress={onPress}
+      style={[
+        styles.chip,
+        { backgroundColor: selected ? theme.text : theme.backgroundElement, borderColor: theme.border },
+      ]}>
+      <ThemedText type="small" style={{ color: selected ? theme.background : theme.text }}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+export function ChipRow({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRowScroll} contentContainerStyle={styles.chipRow}>
+      {children}
+    </ScrollView>
+  );
+}
+
+export function Empty({ icon, title, hint }: { icon: IconName; title: string; hint?: string }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.empty}>
+      <Ionicons name={icon} size={40} color={theme.textSecondary} />
+      <ThemedText type="serif">{title}</ThemedText>
+      {hint ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+          {hint}
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
+
+export function Button({
+  label,
+  onPress,
+  kind = 'primary',
+  disabled,
+  style,
+}: {
+  label: string;
+  onPress: () => void;
+  kind?: 'primary' | 'plain' | 'danger';
+  disabled?: boolean;
+  style?: ViewStyle;
+}) {
+  const theme = useTheme();
+  const bg = kind === 'primary' ? theme.accent : theme.backgroundElement;
+  const fg = kind === 'primary' ? '#fff' : kind === 'danger' ? '#C0392B' : theme.text;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
+        style,
+      ]}>
+      <ThemedText type="smallBold" style={{ color: fg }}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+export function Field(props: TextInputProps) {
+  const theme = useTheme();
+  return (
+    <TextInput
+      placeholderTextColor={theme.textSecondary}
+      autoCapitalize="none"
+      autoCorrect={false}
+      {...props}
+      style={[
+        styles.field,
+        { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border },
+        props.style,
+      ]}
+    />
+  );
+}
+
+/** Bottom sheet style modal. */
+export function Sheet({
+  visible,
+  onClose,
+  title,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: theme.background }]}>
+        <View style={styles.sheetBody}>
+          <ThemedText type="heading">{title}</ThemedText>
+          {children}
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+export function timeAgo(ts: number) {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  page: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.two,
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  scrollContent: { padding: Spacing.three, gap: Spacing.three },
+  iconBtn: { padding: Spacing.one },
+  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
+  chipRowScroll: { flexGrow: 0 },
+  chipRow: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
+  empty: { alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.five, flex: 1 },
+  center: { textAlign: 'center' },
+  button: { paddingVertical: 12, paddingHorizontal: 18, borderRadius: 12, alignItems: 'center' },
+  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
+  backdrop: { flex: 1, backgroundColor: '#0006' },
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  sheetBody: { padding: Spacing.four, gap: Spacing.three },
+});
