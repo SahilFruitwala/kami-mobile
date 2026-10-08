@@ -3,45 +3,41 @@ import { useMemo, useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
-import { Chip, ChipRow, Empty, Field, IconButton, Screen } from '@/components/ui';
+import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useStore, type LibraryFilter } from '@/lib/store';
+import { useFolders, useItems, usePendingWrites } from '@/hooks/use-library';
+import { removeItems, setArchived, setFavorited } from '@/lib/library-actions';
 
-const FILTERS: { key: LibraryFilter; label: string }[] = [
+type View_ = 'inbox' | 'archive' | 'favorites';
+
+const FILTERS: { key: View_; label: string }[] = [
   { key: 'inbox', label: 'Inbox' },
   { key: 'archive', label: 'Archive' },
   { key: 'favorites', label: 'Favorites' },
 ];
 
 export default function LibraryScreen() {
-  const articles = useStore((s) => s.articles);
-  const bulk = useStore((s) => s.bulk);
-  const [filter, setFilter] = useState<LibraryFilter>('inbox');
+  const [view, setView] = useState<View_>('inbox');
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const selecting = selected.length > 0;
 
-  const tags = useMemo(() => [...new Set(articles.flatMap((a) => a.tags))].sort(), [articles]);
+  const { data: items, error } = useItems({ view, folderId, tag: tag ?? undefined, query });
+  const { data: everything } = useItems({ view: 'inbox' });
+  const { data: archived } = useItems({ view: 'archive' });
+  const { data: folders } = useFolders();
+  const { data: pending } = usePendingWrites();
 
-  const data = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return articles
-      .filter((a) =>
-        filter === 'favorites' ? a.favorite : filter === 'archive' ? a.status === 'archive' : a.status === 'inbox',
-      )
-      .filter((a) => !tag || a.tags.includes(tag))
-      .filter((a) => !q || `${a.title} ${a.site} ${a.tags.join(' ')}`.toLowerCase().includes(q))
-      .sort((a, b) => b.savedAt - a.savedAt);
-  }, [articles, filter, tag, query]);
+  const tags = useMemo(
+    () => [...new Set([...(everything ?? []), ...(archived ?? [])].flatMap((a) => a.tags))].sort((a, b) => a.localeCompare(b)),
+    [everything, archived],
+  );
 
-  const toggle = (id: string) =>
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const done = () => setSelected([]);
 
-  const run = (op: 'archive' | 'unarchive' | 'favorite') => {
-    bulk(selected, op);
-    setSelected([]);
-  };
   const remove = () =>
     Alert.alert('Delete articles?', `${selected.length} selected. This also removes their highlights.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -49,8 +45,8 @@ export default function LibraryScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          bulk(selected, 'delete');
-          setSelected([]);
+          void removeItems(selected);
+          done();
         },
       },
     ]);
@@ -61,10 +57,24 @@ export default function LibraryScreen() {
       right={
         selecting ? (
           <>
-            <IconButton name={filter === 'archive' ? 'arrow-undo-outline' : 'archive-outline'} label="Archive" onPress={() => run(filter === 'archive' ? 'unarchive' : 'archive')} />
-            <IconButton name="heart-outline" label="Favorite" onPress={() => run('favorite')} />
+            <IconButton
+              name={view === 'archive' ? 'arrow-undo-outline' : 'archive-outline'}
+              label={view === 'archive' ? 'Move to inbox' : 'Archive'}
+              onPress={() => {
+                void setArchived(selected, view !== 'archive');
+                done();
+              }}
+            />
+            <IconButton
+              name="heart-outline"
+              label="Favorite"
+              onPress={() => {
+                void setFavorited(selected, true);
+                done();
+              }}
+            />
             <IconButton name="trash-outline" label="Delete" onPress={remove} />
-            <IconButton name="close" label="Cancel selection" onPress={() => setSelected([])} />
+            <IconButton name="close" label="Cancel selection" onPress={done} />
           </>
         ) : (
           <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
@@ -75,22 +85,36 @@ export default function LibraryScreen() {
       </View>
       <ChipRow>
         {FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />
+          <Chip key={f.key} label={f.label} selected={view === f.key} onPress={() => setView(f.key)} />
+        ))}
+        {(folders ?? []).map((f) => (
+          <Chip key={f.id} label={f.name} selected={folderId === f.id} onPress={() => setFolderId(folderId === f.id ? null : f.id)} />
         ))}
         {tags.map((t) => (
           <Chip key={t} label={`#${t}`} selected={tag === t} onPress={() => setTag(tag === t ? null : t)} />
         ))}
       </ChipRow>
+      {pending ? (
+        <View style={{ paddingHorizontal: Spacing.three, paddingBottom: Spacing.one }}>
+          <Notice icon="cloud-upload-outline" text={`${pending} change${pending === 1 ? '' : 's'} waiting to sync`} />
+        </View>
+      ) : null}
       <FlatList
-        data={data}
+        data={items ?? []}
         keyExtractor={(a) => a.id}
-        contentContainerStyle={data.length ? undefined : { flex: 1 }}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={items?.length ? undefined : { flex: 1 }}
         ListEmptyComponent={
-          <Empty
-            icon="library-outline"
-            title={query ? 'No matches' : 'Nothing here yet'}
-            hint={query ? 'Try a different search.' : 'Tap + to save a link. It will be readable offline.'}
-          />
+          items === undefined ? (
+            <Empty icon="hourglass-outline" title={error ? 'Could not load your library' : 'Loading…'} hint={error?.message} />
+          ) : (
+            <Empty
+              icon="library-outline"
+              title={query || tag || folderId ? 'No matches' : 'Nothing here yet'}
+              hint={query || tag || folderId ? 'Try a different search or filter.' : 'Tap + to save a link. It will be readable offline.'}
+            />
+          )
         }
         renderItem={({ item }) => (
           <ArticleRow

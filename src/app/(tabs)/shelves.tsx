@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
@@ -95,7 +95,7 @@ function Row({ item }: { item: ShelfItem }) {
       <Pressable
         accessibilityRole="button"
         accessibilityHint={detail ? 'Opens details. Long press to remove.' : 'Long press to remove'}
-        onPress={detail ? () => router.push(`/shelves/${SHELF_SEGMENTS[item.kind]}/${item.id}`) : undefined}
+        onPress={detail ? () => router.push(`/shelves/${SHELF_SEGMENTS[item.kind]}/${item.id}` as Href) : undefined}
         onLongPress={() => remove()}
         style={({ pressed }) => [styles.main, { opacity: pressed && detail ? 0.6 : 1 }]}>
         <Cover item={item} width={44} dimmed={item.status === 'abandoned'} />

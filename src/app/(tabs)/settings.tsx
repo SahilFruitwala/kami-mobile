@@ -3,6 +3,8 @@ import { Alert, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, Screen } from '@/components/ui';
 import { Papers, Spacing, type PaperTone } from '@/constants/theme';
+import { AccountSection } from '@/lib/auth/account';
+import { authEnabled } from '@/lib/auth/provider';
 import { useStore, type ThemePref } from '@/lib/store';
 
 export default function SettingsScreen() {
@@ -33,9 +35,13 @@ export default function SettingsScreen() {
         </View>
       </Section>
       <Section title="Account">
-        <ThemedText type="small" themeColor="textSecondary">
-          Sign-in with your KAMI account is not connected yet. Data shown is stored on this device only.
-        </ThemedText>
+        {authEnabled ? (
+          <AccountSection />
+        ) : (
+          <ThemedText type="small" themeColor="textSecondary">
+            Sign-in is not configured in this build (no EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY). Data is stored on this device only.
+          </ThemedText>
+        )}
       </Section>
       <Section title="Data">
         <Button

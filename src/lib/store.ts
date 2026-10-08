@@ -3,14 +3,12 @@ import { Appearance } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import type { HighlightColor, PaperTone } from '@/constants/theme';
-import { highlightRange, overlaps } from './highlights';
+import type { PaperTone } from '@/constants/theme';
 import { seed } from './seed';
 import { episodeKey, seriesStatus, totalEpisodes } from './shelves';
-import type { Article, Db, FeedEntry, Feed, Highlight, ShelfItem, ShelfStatus } from './types';
+import type { Db, ShelfItem, ShelfStatus } from './types';
 
 export type ThemePref = 'system' | 'light' | 'dark';
-export type LibraryFilter = 'inbox' | 'archive' | 'favorites';
 
 export type Prefs = {
   theme: ThemePref;
@@ -21,22 +19,6 @@ export type Prefs = {
 };
 
 type Actions = {
-  // Capture
-  saveUrl: (url: string) => Article | null;
-  // Library
-  patchArticle: (id: string, patch: Partial<Article>) => void;
-  deleteArticle: (id: string) => void;
-  bulk: (ids: string[], op: 'archive' | 'unarchive' | 'delete' | 'favorite') => void;
-  // Highlights
-  /** Adds a highlight, replacing any it overlaps in the same paragraph (their note carries over). */
-  addHighlight: (h: Omit<Highlight, 'id' | 'createdAt'>) => void;
-  patchHighlight: (id: string, patch: Partial<Highlight>) => void;
-  deleteHighlight: (id: string) => void;
-  // Feeds
-  addFeed: (url: string) => void;
-  markEntry: (id: string, read: boolean) => void;
-  markAllRead: () => void;
-  saveEntry: (id: string) => void;
   // Shelves
   addShelfItem: (item: Omit<ShelfItem, 'id'>) => void;
   patchShelfItem: (id: string, patch: Partial<ShelfItem>) => void;
@@ -56,17 +38,6 @@ type Actions = {
 type State = Db & { prefs: Prefs } & Actions;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-
-export function normalizeUrl(raw: string): URL | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const u = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    return u.hostname.includes('.') ? u : null;
-  } catch {
-    return null;
-  }
-}
 
 export function applyTheme(pref: ThemePref) {
   Appearance.setColorScheme(pref === 'system' ? 'unspecified' : pref);
@@ -99,16 +70,6 @@ function migrateShelves(items: ShelfItem[]): ShelfItem[] {
   });
 }
 
-/** v1 → v2: paragraph highlights gain a character range, located by their saved text. */
-function migrateHighlights(highlights: Highlight[], articles: Article[]): Highlight[] {
-  return highlights.map((h) => {
-    if (h.start != null) return h;
-    const text = (articles.find((a) => a.id === h.articleId)?.blocks[h.block] ?? '').replace(/^# /, '');
-    const at = text.indexOf(h.text);
-    return at >= 0 ? { ...h, start: at, end: at + h.text.length } : h;
-  });
-}
-
 const defaultPrefs: Prefs = { theme: 'system', paper: 'paper', serif: true, fontSize: 18, lineHeight: 1.6 };
 
 /**
@@ -120,95 +81,6 @@ export const useStore = create<State>()(
     (set, get) => ({
       ...seed,
       prefs: defaultPrefs,
-
-      saveUrl: (raw) => {
-        const url = normalizeUrl(raw);
-        if (!url) return null;
-        const existing = get().articles.find((a) => a.url === url.href);
-        if (existing) return existing;
-        const site = url.hostname.replace(/^www\./, '');
-        const slug = url.pathname.split('/').filter(Boolean).pop() ?? site;
-        const title = decodeURIComponent(slug).replace(/[-_]+/g, ' ').replace(/\.\w+$/, '');
-        const article: Article = {
-          id: uid(),
-          url: url.href,
-          title: title.charAt(0).toUpperCase() + title.slice(1),
-          site,
-          blocks: [
-            'This link is saved. KAMI will fetch the full text from the server and make it available for offline reading.',
-            'Until extraction completes, you can open the original page from the menu.',
-          ],
-          status: 'inbox',
-          favorite: false,
-          tags: [],
-          progress: 0,
-          savedAt: Date.now(),
-          pending: true,
-        };
-        set((s) => ({ articles: [article, ...s.articles] }));
-        return article;
-      },
-
-      patchArticle: (id, patch) =>
-        set((s) => ({ articles: s.articles.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
-      deleteArticle: (id) =>
-        set((s) => ({
-          articles: s.articles.filter((a) => a.id !== id),
-          highlights: s.highlights.filter((h) => h.articleId !== id),
-        })),
-      bulk: (ids, op) =>
-        set((s) => {
-          const has = (a: Article) => ids.includes(a.id);
-          if (op === 'delete')
-            return {
-              articles: s.articles.filter((a) => !has(a)),
-              highlights: s.highlights.filter((h) => !ids.includes(h.articleId)),
-            };
-          return {
-            articles: s.articles.map((a) => {
-              if (!has(a)) return a;
-              if (op === 'archive') return { ...a, status: 'archive' as const };
-              if (op === 'unarchive') return { ...a, status: 'inbox' as const };
-              return { ...a, favorite: true };
-            }),
-          };
-        }),
-
-      addHighlight: (h) =>
-        set((s) => {
-          const raw = s.articles.find((a) => a.id === h.articleId)?.blocks[h.block] ?? '';
-          const text = raw.replace(/^# /, '');
-          const range = highlightRange(h, text);
-          const replaced = s.highlights.filter(
-            (x) => x.articleId === h.articleId && x.block === h.block && overlaps(highlightRange(x, text), range),
-          );
-          const note = h.note ?? replaced.map((x) => x.note).filter(Boolean).join(' · ') ?? undefined;
-          return {
-            highlights: [
-              { ...h, note: note || undefined, id: uid(), createdAt: Date.now() },
-              ...s.highlights.filter((x) => !replaced.includes(x)),
-            ],
-          };
-        }),
-      patchHighlight: (id, patch) =>
-        set((s) => ({ highlights: s.highlights.map((h) => (h.id === id ? { ...h, ...patch } : h)) })),
-      deleteHighlight: (id) => set((s) => ({ highlights: s.highlights.filter((h) => h.id !== id) })),
-
-      addFeed: (raw) => {
-        const url = normalizeUrl(raw);
-        if (!url || get().feeds.some((f) => f.url === url.href)) return;
-        const feed: Feed = { id: uid(), title: url.hostname.replace(/^www\./, ''), url: url.href };
-        set((s) => ({ feeds: [...s.feeds, feed] }));
-      },
-      markEntry: (id, read) =>
-        set((s) => ({ entries: s.entries.map((e) => (e.id === id ? { ...e, read } : e)) })),
-      markAllRead: () => set((s) => ({ entries: s.entries.map((e): FeedEntry => ({ ...e, read: true })) })),
-      saveEntry: (id) => {
-        const entry = get().entries.find((e) => e.id === id);
-        if (!entry) return;
-        get().saveUrl(entry.url);
-        set((s) => ({ entries: s.entries.map((e) => (e.id === id ? { ...e, saved: true, read: true } : e)) }));
-      },
 
       addShelfItem: (item) => set((s) => ({ shelves: [{ ...item, id: uid(), createdAt: Date.now() }, ...s.shelves] })),
       patchShelfItem: (id, patch) =>
@@ -255,7 +127,7 @@ export const useStore = create<State>()(
         if (patch.theme) applyTheme(patch.theme);
         set((s) => ({ prefs: { ...s.prefs, ...patch } }));
       },
-      resetData: () => set({ ...seed, articles: seed.articles, highlights: seed.highlights }),
+      resetData: () => set({ ...seed }),
     }),
     {
       name: 'kami-store',
@@ -263,15 +135,10 @@ export const useStore = create<State>()(
       migrate: (persisted, version) => {
         const state = persisted as Partial<State>;
         if (version < 2 && state.shelves) state.shelves = migrateShelves(state.shelves);
-        if (version < 2 && state.highlights) state.highlights = migrateHighlights(state.highlights, state.articles ?? []);
         return state as State;
       },
       storage: createJSONStorage(() => storage),
-      partialize: ({ articles, highlights, feeds, entries, shelves, prefs }) => ({
-        articles,
-        highlights,
-        feeds,
-        entries,
+      partialize: ({ shelves, prefs }) => ({
         shelves,
         prefs,
       }),
@@ -282,4 +149,3 @@ export const useStore = create<State>()(
   ),
 );
 
-export type { HighlightColor };
