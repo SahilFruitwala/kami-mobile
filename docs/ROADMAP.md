@@ -4,8 +4,9 @@
 
 ## Where it stands
 
-- **On the real data layer:** SQLite store, outbox, bootstrap paging, API client (all modules incl. trips/extracts), Clerk hosted sign-in, Feeds on the API, Library / Reader / Vault / Add on SQLite.
-- **Still on the mock store** (`src/lib/store.ts` + `seed.ts`): Shelves (list, detail, actions) and reader preferences.
+- **On the real data layer:** SQLite store, outbox, bootstrap paging, API client, Clerk hosted sign-in, Library / Reader / Vault / Add on SQLite, Feeds, Shelves, Trips and Extracts on the API. The mock store is gone.
+- **Onboarding + sign-in:** welcome pages → sign-in → app, routed with `Stack.Protected` guards.
+- **Reader:** article rendered in an Expo DOM component (`src/components/reader/reader-body.tsx`) — native text selection for highlights.
 - `tsc` and `expo lint` are clean. No tests yet.
 
 ## Gaps
@@ -19,19 +20,19 @@
 
 ### P1 — core v1
 
-- [ ] **Shelves on the API:** use `api/shelves.ts` + `api/lookup.ts`; map `planned/active` ↔ `to_try/in_progress` and `series` ↔ `tv` in the API layer; lookup-to-add flow; seasons and watch providers from the API.
+- [x] **Shelves on the API:** use `api/shelves.ts` + `api/lookup.ts`; map `planned/active` ↔ `to_try/in_progress` and `series` ↔ `tv` in the API layer; lookup-to-add flow; seasons and watch providers from the API.
 - [x] **Reader prefs** moved to `src/lib/prefs.ts` ("Reset demo data" removed).
-- [ ] Delete `store.ts`, `seed.ts`, `types.ts` once Shelves is on the API.
-- [ ] **Paper tones & fonts:** reconcile paper/white/sepia/night with pale/aged/sumi; ship font files (`assets/fonts/`); offer the five reader fonts.
-- [ ] **Capture:** share extension — `expo-sharing` (SDK 57) now ships an opt-in share-extension config plugin (`ios.enabled` / `android.enabled`) plus `getSharedPayloads`; evaluate it before adding `expo-share-intent` (dev build either way); `kamimobile://save?url=` deep link, clipboard banner on Library, bulk paste (≤50 URLs → `/api/library/bulk`), toast with Undo.
+- [x] Delete `store.ts`, `seed.ts`, `types.ts` once Shelves is on the API.
+- [ ] **Paper tones & fonts:** reconcile paper/white/sepia/night with pale/aged/sumi; ship font files (`assets/fonts/`). Reader now offers Serif / Book / Sans / Mono from system font stacks.
+- [x] **Capture:** `expo-sharing` share extension (iOS) + `SEND text/plain` intent (Android), routed by `src/app/+native-intent.tsx` to `share.tsx`; `kamimobile://save?url=` deep link (`save.tsx`); clipboard banner on Library; bulk paste (≤50 URLs → `/api/library/bulk`). Needs a dev build; on iOS the App Group `group.com.sahilfruitwala.kami` is registered by EAS. Still open: toast with Undo.
 - [x] **Sync issues screen** (`src/app/sync-issues.tsx`): Retry / Discard per op and for all.
-- [ ] **Library:** pull-to-refresh, swipe archive/favourite, folder CRUD UI (`addFolder`/`renameFolder`/`removeFolder` are unused), tag rename/delete everywhere, offline banner, skeleton loading.
-- [ ] **Outbox:** exponential backoff and `retry-after`; retry link-only extraction on reconnect (not only when opened); image prefetch on save.
-- [ ] **Reader:** decide native blocks vs DOM/WebView (selection, SPEC risk 4); sentence-sequenced TTS with current-sentence highlight; stop TTS on background.
+- [x] **Library:** pull-to-refresh, swipe archive/favourite, Folders & tags screen (folder CRUD, tag rename/delete everywhere), offline banner. Still open: skeleton loading.
+- [ ] **Outbox:** ~~exponential backoff and `retry-after`~~ (done); retry link-only extraction on reconnect (not only when opened); image prefetch on save.
+- [x] **Reader:** DOM component chosen (SPEC risk 4): native long-press + drag selection, widened to whole words, anchored like web `highlight-html.ts`; highlight undo; block-by-block TTS with the current block marked; TTS stops on background; proxy images loaded with the session token.
 
 ### P2 — scope & polish
 
-- [ ] Trips (board + streaming agent chat) and Extracts screens.
+- [x] Trips (board + streaming agent chat) and Extracts screens.
 - [x] Tab bar per SPEC §8: More tab replaces Settings.
 - [ ] Jest (`jest-expo`) and the SPEC §10 unit tests; `test` script; `expo-doctor` in CI.
 - [x] Hard-coded `#C0392B` replaced by the `danger` theme token.
@@ -51,16 +52,18 @@ Tabs: **Library · Feeds · Shelves · Vault · More**
 | `(tabs)/more` | More | Trips, Extracts, Sync issues (count), Settings |
 | `article/[id]` | Reader | Hiding chrome, actions menu, `Aa` sheet, TTS, highlights list, end-of-article card |
 | `add` (modal) | Save link | Single URL or multi-line bulk |
-| `library/folders` | Folders & tags | Folder CRUD, tag rename/delete |
+| `library/organize` | Folders & tags | Folder CRUD, tag rename/delete |
 | `feeds/manage` | Manage feeds | Subscriptions + error badges, rename/delete, newsletter address (copy/rotate), OPML import/export |
 | `feeds/[id]` (optional) | Feed entries | One feed + mark all read |
-| `shelves/add` (sheet) | Lookup | TMDB / Open Library search, duplicates check, manual entry fallback |
+| `shelves/add` (modal) | Lookup | TMDB / Open Library search, duplicates check, manual entry fallback |
 | `shelves/[kind]/[id]` | Shelf detail | Status, notes, episodes, page/percent progress, where to watch |
-| `trips/index`, `trips/[id]` | Trips / board | Details · Hotels · Itinerary; agent chat as a sheet |
-| `extracts`, `extracts/[id]` | Extracts | Sources, run, pending result Accept/Discard |
+| `trips/index`, `trips/[id]`, `trips/[id]/chat` | Trips / board | Itinerary · Hotels · Details; agent chat as a pushed screen |
+| `extracts/index`, `extracts/[id]` | Extracts | Sources, run, pending result Accept/Discard |
 | `sync-issues` | Sync issues | Failed ops, Retry / Discard / Retry all |
 | `settings`, `settings/reader` | Settings | See below |
-| `(auth)/sign-in` | Sign in | Hosted Clerk sign-in (today inside `gate.tsx`) |
+| `onboarding` | Welcome | Four pages, skip / replay from Settings |
+| `sign-in` | Sign in | Hosted Clerk sign-in / sign-up; name prompt after sign-up |
+| `save`, `share` | Capture | Deep link and share-sheet landing: save, then open the article |
 
 ## Settings
 

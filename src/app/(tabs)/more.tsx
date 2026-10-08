@@ -18,6 +18,10 @@ export default function MoreScreen() {
           <LinkRow title="Extracts" detail="Ask a page a question, keep the answers" onPress={() => router.push('/extracts')} />
         </Section>
         <Section>
+          <LinkRow title="Folders & tags" onPress={() => router.push('/library/organize')} />
+          <LinkRow title="Manage feeds" onPress={() => router.push('/feeds/manage')} />
+        </Section>
+        <Section>
           <LinkRow
             title="Sync issues"
             value={issues ? `${issues} failed` : pending ? `${pending} waiting` : undefined}

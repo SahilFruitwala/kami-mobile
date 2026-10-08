@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Colors } from '@/constants/theme';
 import { AuthProvider, authEnabled } from '@/lib/auth/provider';
@@ -29,19 +30,21 @@ export default function RootLayout() {
   const c = Colors[scheme];
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   return (
-    <ThemeProvider
-      value={{
-        ...base,
-        colors: { ...base.colors, background: c.background, card: c.background, text: c.text, border: c.border, primary: c.accent },
-      }}>
-      <StatusBar style="auto" />
-      <AuthProvider>
-        <QueryClientProvider client={queryClient}>
-          <AuthEffects />
-          <RootNavigator />
-        </QueryClientProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider
+        value={{
+          ...base,
+          colors: { ...base.colors, background: c.background, card: c.background, text: c.text, border: c.border, primary: c.accent },
+        }}>
+        <StatusBar style="auto" />
+        <AuthProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthEffects />
+            <RootNavigator />
+          </QueryClientProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -81,6 +84,10 @@ function RootNavigator() {
         <Stack.Screen name="trips/[id]/chat" options={{ ...pushed, title: 'Trip agent' }} />
         <Stack.Screen name="extracts/index" options={{ ...pushed, title: 'Extracts' }} />
         <Stack.Screen name="extracts/[id]" options={{ ...pushed, title: 'Extract' }} />
+        <Stack.Screen name="library/organize" options={{ ...pushed, title: 'Folders & tags' }} />
+        <Stack.Screen name="feeds/manage" options={{ ...pushed, title: 'Manage feeds' }} />
+        <Stack.Screen name="save" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="share" options={{ presentation: 'modal' }} />
       </Stack.Protected>
     </Stack>
   );

@@ -102,6 +102,38 @@ export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
   return rows.map(toSummary);
 }
 
+/** Every tag in the library with how many articles carry it (case-insensitive, first spelling wins). */
+export async function listTags(): Promise<{ tag: string; count: number }[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ tags_json: string }>("SELECT tags_json FROM items WHERE tags_json <> '[]'");
+  const counts = new Map<string, { tag: string; count: number }>();
+  for (const r of rows) {
+    for (const tag of parseJson<string[]>(r.tags_json, [])) {
+      const key = tag.toLowerCase();
+      const hit = counts.get(key);
+      if (hit) hit.count++;
+      else counts.set(key, { tag, count: 1 });
+    }
+  }
+  return [...counts.values()].sort((a, b) => a.tag.localeCompare(b.tag));
+}
+
+/** Ids and tags of the articles carrying `tag` (case-insensitive). */
+export async function itemsWithTag(tag: string): Promise<{ id: string; tags: string[] }[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string; tags_json: string }>('SELECT id, tags_json FROM items WHERE lower(tags_json) LIKE ?', `%${JSON.stringify(tag.toLowerCase())}%`);
+  return rows
+    .map((r) => ({ id: r.id, tags: parseJson<string[]>(r.tags_json, []) }))
+    .filter((r) => r.tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
+}
+
+/** Article count per folder id. */
+export async function folderCounts(): Promise<Record<string, number>> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ folder_id: string; n: number }>('SELECT folder_id, COUNT(*) AS n FROM items WHERE folder_id IS NOT NULL GROUP BY folder_id');
+  return Object.fromEntries(rows.map((r) => [r.folder_id, r.n]));
+}
+
 export async function getItem(id: string): Promise<LocalItem | null> {
   const db = await getDb();
   const r = await db.getFirstAsync<Row>('SELECT * FROM items WHERE id = ?', id);

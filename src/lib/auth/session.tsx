@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { setTokenProvider, setUnauthorizedHandler } from '@/lib/api/client';
 import { queryClient } from '@/lib/query-client';
 import { resetLocalData, syncNow } from '@/lib/sync/bootstrap';
+import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 import { authEnabled } from './provider';
 
@@ -81,3 +82,15 @@ function SessionSync({ userId }: { userId: string }) {
 
   return null;
 }
+
+/** Pull-to-refresh for the library: a full sync when signed in, otherwise just replay queued writes. */
+export const useSyncNow: () => () => Promise<void> = authEnabled
+  ? function useClerkSyncNow() {
+      const { userId } = useAuth();
+      return async () => {
+        if (userId) await syncNow(userId);
+      };
+    }
+  : function useLocalSyncNow() {
+      return flushOutbox;
+    };

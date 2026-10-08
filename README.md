@@ -10,14 +10,14 @@ pnpm lint && npx tsc --noEmit
 
 ## Status
 
-Library, Reader, Vault and Add now run on a **local SQLite store** (`src/lib/db/`) with an offline write queue and sync engine (`src/lib/sync/`) written against the real KAMI API (`src/lib/api/`, mirrored from the web app). Until sign-in and the backend auth change land, nothing is sent: writes stay queued and a few sample articles are seeded in dev (`src/lib/dev-seed.ts`).
+- **Onboarding & sign-in:** first-run welcome pages, then Clerk hosted sign-in / sign-up (`src/app/onboarding.tsx`, `src/app/sign-in.tsx`, guards in `src/app/_layout.tsx`). Without `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` the app runs local-only and skips sign-in.
+- **Library, Reader, Vault, Add** run on a local SQLite store (`src/lib/db/`) with an offline write queue (`src/lib/sync/`, exponential backoff, `retry-after`). Library has swipe archive / favourite, pull-to-refresh, a copied-link banner, offline banner, and Folders & tags (More tab).
+- **Reader:** the article is rendered in an Expo DOM component (`src/components/reader/reader-body.tsx`) so highlighting uses the platform's text selection — long-press a word, drag the handles, pick an ink. Highlights are quotes anchored like the web (`src/lib/reader-html.ts`).
+- **Capture:** share sheet (expo-sharing share extension / Android intent → `src/app/share.tsx`), `kamimobile://save?url=…`, single or bulk paste (≤50 links).
+- **Feeds, Shelves, Trips, Extracts** use the KAMI API with React Query. Trips includes the streaming agent chat (`src/lib/trip-chat.ts`).
 
-Reader: article HTML is converted to native blocks (`src/lib/html-blocks.ts`); highlights are stored as quotes (same model as the web, inks vermilion / bamboo / sumi) and anchored at render time.
+The share extension and Clerk need a development build (`eas build --profile development`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env`; the API also needs the backend change in `docs/SPEC.md` §4 before it accepts bearer tokens.
 
-Still on the old local mock store (`src/lib/store.ts`): Feeds, Shelves and reader preferences.
+`expo start --web` works for quick previews (single-page output); web is not a release target.
 
-Auth: Clerk hosted sign-in via `@clerk/expo` (`src/lib/auth/`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env` to enable it; without them the app runs local-only. Signed-in sessions pull the library and replay queued writes (`src/lib/sync/`). It needs the backend change in `docs/SPEC.md` §4 before the API accepts bearer tokens, and the app must be added on Clerk's Native applications page.
-
-Not yet built: share-sheet capture, Trips, Extracts, TMDB/Open Library lookups, inline formatting (bold/links) in the reader.
-
-See `docs/SPEC.md` for the full plan.
+See `docs/ROADMAP.md` for what is left.

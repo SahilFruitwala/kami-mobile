@@ -546,7 +546,7 @@ const styles = StyleSheet.create({
   barRight: { flexDirection: 'row', alignItems: 'center' },
   progress: { height: 2 },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
-  status: { gap: Spacing.three, padding: Spacing.four },
+  status: { flex: 1, gap: Spacing.three, padding: Spacing.four },
   panel: {
     position: 'absolute',
     left: 0,

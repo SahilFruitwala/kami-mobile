@@ -1,4 +1,4 @@
-import * as Clipboard from 'expo-clipboard';
+import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
@@ -33,7 +33,6 @@ function FeedsList() {
   const [view, setView] = useState<FeedEntryView>('unread');
   const [feedId, setFeedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [managing, setManaging] = useState(false);
 
   const overview = useFeedsOverview();
   const entries = useFeedEntries(view, feedId);
@@ -67,7 +66,7 @@ function FeedsList() {
       right={
         <>
           <IconButton name="checkmark-done-outline" label="Mark all read" onPress={() => actions.markAllRead.mutate(feedId)} />
-          <IconButton name="options-outline" label="Manage feeds" onPress={() => setManaging(true)} />
+          <IconButton name="options-outline" label="Manage feeds" onPress={() => router.push('/feeds/manage')} />
           <IconButton name="add-circle-outline" label="Add feed" onPress={() => setAdding(true)} />
         </>
       }>
@@ -112,7 +111,6 @@ function FeedsList() {
       />
 
       <AddFeedSheet visible={adding} onClose={() => setAdding(false)} />
-      <ManageSheet visible={managing} onClose={() => setManaging(false)} />
     </Screen>
   );
 }
@@ -190,68 +188,8 @@ function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => v
   );
 }
 
-function ManageSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const overview = useFeedsOverview();
-  const { remove, inbox } = useFeedActions();
-  const feeds = overview.data?.feeds ?? [];
-  const mailbox = overview.data?.inbox;
-
-  const confirmRemove = (id: string, title: string) =>
-    Alert.alert(`Unfollow “${title}”?`, 'Entries you saved to your library stay there.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Unfollow', style: 'destructive', onPress: () => remove.mutate(id) },
-    ]);
-
-  return (
-    <Sheet visible={visible} onClose={onClose} title="Manage feeds">
-      {feeds.length === 0 ? <ThemedText themeColor="textSecondary">You are not following anything yet.</ThemedText> : null}
-      {feeds.map((f) => (
-        <View key={f.id} style={styles.manageRow}>
-          <View style={styles.flex}>
-            <ThemedText numberOfLines={1}>{f.title}</ThemedText>
-            <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
-              {f.kind === 'email' ? 'Newsletter' : (f.siteUrl ?? f.url ?? '')}
-              {f.lastError ? ` · ${f.lastError}` : ''}
-            </ThemedText>
-          </View>
-          <IconButton name="trash-outline" label={`Unfollow ${f.title}`} onPress={() => confirmRemove(f.id, f.title)} />
-        </View>
-      ))}
-      {mailbox?.enabled ? (
-        <View style={{ gap: Spacing.two }}>
-          <ThemedText type="caption" themeColor="textSecondary">
-            NEWSLETTER ADDRESS
-          </ThemedText>
-          {mailbox.address ? (
-            <>
-              <ThemedText selectable>{mailbox.address}</ThemedText>
-              <View style={styles.buttons}>
-                <Button label="Copy" kind="plain" onPress={() => void Clipboard.setStringAsync(mailbox.address!)} />
-                <Button
-                  label="New address"
-                  kind="plain"
-                  onPress={() =>
-                    Alert.alert('Get a new address?', 'Mail sent to the old address will be dropped.', [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Replace', style: 'destructive', onPress: () => inbox.mutate(true) },
-                    ])
-                  }
-                />
-              </View>
-            </>
-          ) : (
-            <Button label="Create address" onPress={() => inbox.mutate(false)} disabled={inbox.isPending} />
-          )}
-        </View>
-      ) : null}
-    </Sheet>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1, gap: Spacing.one },
   row: { flexDirection: 'row', gap: Spacing.three, padding: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
   notice: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.one },
-  manageRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  buttons: { flexDirection: 'row', gap: Spacing.two },
 });
