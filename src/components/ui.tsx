@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
   scrollContent: { padding: Spacing.three, gap: Spacing.three },
   iconBtn: { padding: Spacing.one },
   chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
-  chipRowScroll: { flexGrow: 0 },
+  chipRowScroll: { flexGrow: 0, flexShrink: 0 },
   chipRow: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.five, flex: 1 },
   center: { textAlign: 'center' },

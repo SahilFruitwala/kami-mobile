@@ -51,7 +51,7 @@ export default function AddScreen() {
     if (!res.ok) return setError(res.error);
     // Open straight into the article; the list updates underneath.
     router.dismissTo('/');
-    router.push(`/article/${res.id}`);
+    router.push({ pathname: '/article/[id]', params: { id: res.id } });
   };
 
   return (

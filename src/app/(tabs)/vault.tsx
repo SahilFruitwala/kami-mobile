@@ -62,7 +62,7 @@ export default function VaultScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityHint="Opens the article. Long press to edit."
-            onPress={() => router.push(`/article/${item.itemId}`)}
+            onPress={() => router.push({ pathname: '/article/[id]', params: { id: item.itemId } })}
             onLongPress={() => {
               setNote(item.note);
               setEdit(item);

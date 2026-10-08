@@ -152,12 +152,14 @@ export async function countItems(): Promise<number> {
   return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM items'))?.n ?? 0;
 }
 
+// Library list pages are lean (`contentHtml: ''`), so an empty body never clobbers a cached one.
 const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
     url = excluded.url, canonical_url = excluded.canonical_url, title = excluded.title, author = excluded.author,
     site_name = excluded.site_name, source = excluded.source, word_count = excluded.word_count,
-    reading_minutes = excluded.reading_minutes, excerpt = excluded.excerpt, content_html = excluded.content_html,
+    reading_minutes = excluded.reading_minutes, excerpt = excluded.excerpt,
+    content_html = CASE WHEN excluded.content_html != '' THEN excluded.content_html ELSE items.content_html END,
     hero_image = excluded.hero_image, published = excluded.published, saved_at = excluded.saved_at,
     archived = excluded.archived, favorited = excluded.favorited, folder_id = excluded.folder_id, note = excluded.note,
     tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending`;

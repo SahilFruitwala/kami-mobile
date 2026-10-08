@@ -31,7 +31,7 @@ export function SaveFlow({ url }: { url: string | null | undefined }) {
     started.current = true;
     void saveLink(url).then((res) => {
       if (!res.ok) return setError(res.error);
-      router.replace(`/article/${res.id}`);
+      router.replace({ pathname: '/article/[id]', params: { id: res.id } });
     });
   }, [url]);
 

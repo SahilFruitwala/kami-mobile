@@ -12,7 +12,7 @@ import { useShelfCounts, useShelfItems } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { serverReady } from '@/lib/server-ready';
-import { SHELF_SEGMENTS, SHELF_TABS, hasDetail, statusFilters, statusText } from '@/lib/shelves';
+import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
 
 export default function ShelvesScreen() {
   if (!serverReady) {
@@ -27,7 +27,7 @@ export default function ShelvesScreen() {
 
 function Shelves() {
   const [tab, setTab] = useState<ShelfTab>('movie');
-  const [status, setStatus] = useState<ItemStatus | null>(null);
+  const [status, setStatus] = useState<ItemStatus | null>(defaultStatus('movie'));
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
 
@@ -38,7 +38,7 @@ function Shelves() {
 
   const switchTab = (t: ShelfTab) => {
     setTab(t);
-    setStatus(null);
+    setStatus(defaultStatus(t));
   };
 
   const refresh = () => {
