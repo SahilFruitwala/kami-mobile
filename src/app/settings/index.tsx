@@ -103,6 +103,7 @@ export default function SettingsScreen() {
         <InfoRow title="Version" value={Constants.expoConfig?.version ?? '—'} />
         {API_URL ? <InfoRow title="Server" value={API_URL.replace(/^https?:\/\//, '')} /> : null}
         {API_URL ? <ActionRow title="Open KAMI on the web" onPress={() => void WebBrowser.openBrowserAsync(API_URL)} /> : null}
+        <ActionRow title="Show welcome tour" onPress={() => setPrefs({ onboarded: false })} />
       </Section>
     </GroupedList>
   );

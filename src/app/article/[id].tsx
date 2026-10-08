@@ -42,7 +42,12 @@ const DOM_PROPS = { style: { flex: 1 }, containerStyle: { flex: 1 }, bounces: fa
 
 /** The DOM page only re-renders (and re-sends the article over the bridge) when its inputs change. */
 const ReaderPage = memo(function ReaderPage(props: Omit<ComponentProps<typeof ReaderBody>, 'dom'>) {
-  return <ReaderBody dom={DOM_PROPS} {...props} />;
+  // On web the page renders inline; this view is its positioned container.
+  return (
+    <View style={styles.flex}>
+      <ReaderBody dom={DOM_PROPS} {...props} />
+    </View>
+  );
 });
 
 export default function ReaderScreen() {

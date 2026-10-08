@@ -1,15 +1,20 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { Colors } from '@/constants/theme';
-import { AuthGate } from '@/lib/auth/gate';
 import { AuthProvider, authEnabled } from '@/lib/auth/provider';
+import { AuthEffects, useAuthState } from '@/lib/auth/session';
 import { seedDevData } from '@/lib/dev-seed';
+import { usePrefs } from '@/lib/prefs';
 import { queryClient } from '@/lib/query-client';
 import { startOutboxTriggers } from '@/lib/sync/outbox-runner';
+
+// Keep the splash up until we know whether there is a session.
+void SplashScreen.preventAutoHideAsync();
 
 /** Pushed screens with a native header (the tabs and reader draw their own). */
 const pushed = { headerShown: true, headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' } as const;
@@ -31,21 +36,46 @@ export default function RootLayout() {
       }}>
       <StatusBar style="auto" />
       <AuthProvider>
-        <AuthGate>
-          <QueryClientProvider client={queryClient}>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="article/[id]" />
-            <Stack.Screen name="shelves/[kind]/[id]" />
-            <Stack.Screen name="add" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
-            <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
-            <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
-            <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
-          </Stack>
-          </QueryClientProvider>
-        </AuthGate>
+        <QueryClientProvider client={queryClient}>
+          <AuthEffects />
+          <RootNavigator />
+        </QueryClientProvider>
       </AuthProvider>
     </ThemeProvider>
+  );
+}
+
+/** Welcome pages → sign in → the app. Guards swap the available screens as the state changes. */
+function RootNavigator() {
+  const { ready, signedIn } = useAuthState();
+  const onboarded = usePrefs((s) => s.prefs.onboarded);
+
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return null;
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!onboarded}>
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={onboarded && !signedIn}>
+        <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={onboarded && signedIn}>
+        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        <Stack.Screen name="article/[id]" />
+        <Stack.Screen name="shelves/[kind]/[id]" />
+        <Stack.Screen name="add" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
+        <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
+        <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
+        <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
+      </Stack.Protected>
+    </Stack>
   );
 }
