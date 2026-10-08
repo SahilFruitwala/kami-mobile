@@ -45,6 +45,13 @@ export function statusFilters(tab: ShelfTab): ItemStatus[] {
   return tab === 'wishlist' ? ['to_try', 'done'] : tab === 'movie' ? ['to_try', 'done'] : ['to_try', 'in_progress', 'done', 'abandoned'];
 }
 
+/** The filter a shelf opens on: what's next for movies, what's underway for series and books. */
+export function defaultStatus(tab: ShelfTab): ItemStatus | null {
+  if (tab === 'movie') return 'to_try';
+  if (tab === 'tv' || tab === 'book') return 'in_progress';
+  return null;
+}
+
 export function formatDate(v: string | number | null | undefined): string | null {
   if (v == null) return null;
   const d = new Date(v);
