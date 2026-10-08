@@ -24,7 +24,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="feeds" options={{ title: 'Feeds', tabBarIcon: icon('newspaper-outline') }} />
       <Tabs.Screen name="shelves" options={{ title: 'Shelves', tabBarIcon: icon('albums-outline') }} />
       <Tabs.Screen name="vault" options={{ title: 'Vault', tabBarIcon: icon('bookmarks-outline') }} />
-      <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('settings-outline') }} />
+      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle-outline') }} />
     </Tabs>
   );
 }

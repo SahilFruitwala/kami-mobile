@@ -9,8 +9,8 @@ import { Button } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { setTokenProvider, setUnauthorizedHandler } from '@/lib/api/client';
-import { resetLocalData, syncLibrary } from '@/lib/sync/bootstrap';
-import { flushOutbox } from '@/lib/sync/outbox-runner';
+import { queryClient } from '@/lib/query-client';
+import { resetLocalData, syncNow } from '@/lib/sync/bootstrap';
 
 import { authEnabled } from './provider';
 
@@ -25,7 +25,7 @@ function ClerkGate({ children }: { children: ReactNode }) {
   const wiped = useRef(false);
 
   useEffect(() => {
-    setTokenProvider(() => getToken());
+    setTokenProvider((opts) => getToken({ skipCache: opts?.fresh }));
     setUnauthorizedHandler(null);
   }, [getToken]);
 
@@ -33,6 +33,8 @@ function ClerkGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isLoaded && !isSignedIn && !wiped.current) {
       wiped.current = true;
+      // Cached server data (feeds, shelves…) belongs to the previous account too.
+      queryClient.clear();
       void resetLocalData();
     }
     if (isSignedIn) wiped.current = false;
@@ -65,13 +67,9 @@ function SessionSync({ userId }: { userId: string }) {
     const run = () => {
       if (Date.now() - last.current < MIN_RESYNC_MS) return;
       last.current = Date.now();
-      // Send local edits first so the pull can't clobber them, then pull.
-      void flushOutbox()
-        .then(() => syncLibrary(userId))
-        .then(() => flushOutbox())
-        .catch(() => {
-          last.current = 0; // offline / transient: try again next time
-        });
+      void syncNow(userId).catch(() => {
+        last.current = 0; // offline / transient: try again next time
+      });
     };
     run();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && run());
@@ -116,7 +114,7 @@ function SignIn() {
         <Button label={busy === 'sign-in' ? 'Opening…' : 'Sign in'} onPress={() => go('sign-in')} disabled={busy !== null} />
         <Button label="Create an account" kind="plain" onPress={() => go('sign-up')} disabled={busy !== null} />
         {error ? (
-          <ThemedText type="small" selectable style={{ color: '#C0392B' }}>
+          <ThemedText type="small" selectable themeColor="danger">
             {error}
           </ThemedText>
         ) : null}

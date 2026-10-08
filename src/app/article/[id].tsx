@@ -52,7 +52,7 @@ import {
   setNote as setItemNote,
   updateHighlight,
 } from '@/lib/library-actions';
-import { useStore } from '@/lib/store';
+import { usePrefs } from '@/lib/prefs';
 
 /** A sentence range inside one block: `anchor` is where the long-press started, `focus` the last tap. */
 type Selection = { block: number; anchor: number; focus: number };
@@ -77,8 +77,8 @@ export default function ReaderScreen() {
   const { data: item } = useItem(id);
   const { data: savedProgress } = useSavedProgress(id);
   const { data: folders } = useFolders();
-  const prefs = useStore((s) => s.prefs);
-  const { setPrefs } = useStore.getState();
+  const prefs = usePrefs((s) => s.prefs);
+  const { setPrefs } = usePrefs.getState();
   const insets = useSafeAreaInsets();
 
   const paper = Papers[prefs.paper];
@@ -195,6 +195,7 @@ export default function ReaderScreen() {
     }
     setSpeaking(true);
     Speech.speak(blocks.filter(hasText).map(blockText).join('\n\n'), {
+      rate: prefs.ttsRate,
       onDone: () => setSpeaking(false),
       onStopped: () => setSpeaking(false),
       onError: () => setSpeaking(false),
@@ -411,7 +412,7 @@ export default function ReaderScreen() {
             keyboardShouldPersistTaps="handled"
             onLayout={(e) => (viewportH.current = e.nativeEvent.layout.height)}
             onContentSizeChange={(_, h) => {
-              if (!restored.current && savedProgress > 0 && savedProgress < 1 && h > viewportH.current) {
+              if (!restored.current && prefs.resume && savedProgress > 0 && savedProgress < 1 && h > viewportH.current) {
                 restored.current = true;
                 scroll.current?.scrollTo({ y: savedProgress * (h - viewportH.current), animated: false });
               }
@@ -499,7 +500,7 @@ export default function ReaderScreen() {
                   <IconButton
                     name="trash-outline"
                     label="Remove highlight"
-                    color="#C0392B"
+                    color={theme.danger}
                     onPress={() => {
                       void removeHighlight(item.id, current.id);
                       closePanel();

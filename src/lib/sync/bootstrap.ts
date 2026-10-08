@@ -3,6 +3,7 @@ import { LIBRARY_BOOT_LIMIT, type LibraryCursor } from '@/lib/api/types';
 import { clearAllData, getDb, getMeta, setMeta } from '@/lib/db';
 import { countItems, deleteItemsLocal, listFolders, replaceFolders, upsertItems } from '@/lib/db/items';
 import { itemIdsWithPendingWrites } from '@/lib/db/outbox';
+import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /**
  * Pull the signed-in user's library into SQLite.
@@ -62,4 +63,30 @@ async function run(userId: string) {
   const local = await db.getAllAsync<{ id: string }>('SELECT id FROM items');
   const stale = local.map((r) => r.id).filter((id) => !seen.has(id) && !dirty.has(id));
   if (stale.length && (await countItems()) > 0) await deleteItemsLocal(stale);
+  await setMeta('lastSyncAt', String(Date.now()));
+}
+
+/** When the last full pull finished (ms), or null if it never has on this device. */
+export async function lastSyncAt(): Promise<number | null> {
+  const v = await getMeta('lastSyncAt');
+  return v ? Number(v) : null;
+}
+
+/** Send local edits first so the pull can't clobber them, pull, then send anything the pull unblocked. */
+export async function syncNow(userId: string) {
+  await flushOutbox();
+  await syncLibrary(userId);
+  await flushOutbox();
+}
+
+/** Drop every local copy and download the library again. Callers must make sure nothing is waiting to sync. */
+export async function redownloadLibrary(userId: string) {
+  await resetLocalData();
+  await syncLibrary(userId);
+}
+
+/** Delete the whole library on the server, then locally. Unsent local writes are discarded with it. */
+export async function deleteLibraryEverywhere(userId: string) {
+  await libraryApi.wipe();
+  await redownloadLibrary(userId);
 }

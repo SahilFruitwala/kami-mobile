@@ -11,6 +11,9 @@ import { seedDevData } from '@/lib/dev-seed';
 import { queryClient } from '@/lib/query-client';
 import { startOutboxTriggers } from '@/lib/sync/outbox-runner';
 
+/** Pushed screens with a native header (the tabs and reader draw their own). */
+const pushed = { headerShown: true, headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' } as const;
+
 export default function RootLayout() {
   useEffect(() => {
     if (!authEnabled) void seedDevData();
@@ -35,6 +38,10 @@ export default function RootLayout() {
             <Stack.Screen name="article/[id]" />
             <Stack.Screen name="shelves/[kind]/[id]" />
             <Stack.Screen name="add" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
+            <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
+            <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
+            <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
           </Stack>
           </QueryClientProvider>
         </AuthGate>

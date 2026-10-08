@@ -9,21 +9,24 @@ import { Button, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { normalizeUrl, saveLink } from '@/lib/library-actions';
+import { usePrefs } from '@/lib/prefs';
 
 export default function AddScreen() {
   const theme = useTheme();
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const detectClipboard = usePrefs((s) => s.prefs.detectClipboard);
 
   // Offer whatever link is on the clipboard.
   useEffect(() => {
+    if (!detectClipboard) return;
     Clipboard.getStringAsync()
       .then((text) => {
         if (text && normalizeUrl(text)) setUrl((cur) => cur || text.trim());
       })
       .catch(() => undefined);
-  }, []);
+  }, [detectClipboard]);
 
   const save = async () => {
     if (saving) return;
@@ -58,7 +61,7 @@ export default function AddScreen() {
           onSubmitEditing={save}
         />
         {error ? (
-          <ThemedText type="small" selectable style={{ color: '#C0392B' }}>
+          <ThemedText type="small" selectable themeColor="danger">
             {error}
           </ThemedText>
         ) : null}
