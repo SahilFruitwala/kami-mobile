@@ -26,6 +26,9 @@ export type Highlight = {
   id: string;
   articleId: string;
   block: number;
+  /** Character range within the block's text (heading marker excluded). Absent = whole block. */
+  start?: number;
+  end?: number;
   text: string;
   color: HighlightColor;
   note?: string;
@@ -46,7 +49,10 @@ export type FeedEntry = {
 export type Feed = { id: string; title: string; url: string };
 
 export type ShelfKind = 'movie' | 'series' | 'book' | 'wishlist';
-export type ShelfStatus = 'planned' | 'active' | 'done';
+/** Mirrors the web's `to_try | in_progress | done | abandoned`. */
+export type ShelfStatus = 'planned' | 'active' | 'done' | 'abandoned';
+
+export type Season = { number: number; episodes: number };
 
 export type ShelfItem = {
   id: string;
@@ -55,11 +61,24 @@ export type ShelfItem = {
   year?: number;
   creator?: string;
   status: ShelfStatus;
-  /** series: episodes watched; book: pages read */
+  /** series: episodes watched; book: current page */
   progress?: number;
-  /** series: total episodes; book: total pages */
+  /** series: total episodes; book: page count */
   total?: number;
   rating?: number;
+  overview?: string;
+  genres?: string[];
+  imageUrl?: string;
+  /** Reference link (TMDB, Open Library, shop page…). */
+  link?: string;
+  /** Personal note ("Marginalia" on web). */
+  notes?: string;
+  /** series: season list for the episode tracker. */
+  seasons?: Season[];
+  /** series: watched episode keys, `${season}:${episode}`. */
+  watched?: string[];
+  createdAt?: number;
+  completedAt?: number;
 };
 
 export type Db = {

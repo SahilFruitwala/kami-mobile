@@ -25,15 +25,30 @@ export const Colors = {
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type Theme = Record<ThemeColor, string>;
 
 /** Reader paper tones (independent of app theme). */
 export const Papers = {
-  paper: { bg: '#FBF8F1', text: '#2A2622', muted: '#7A7266' },
-  white: { bg: '#FFFFFF', text: '#1B1B1B', muted: '#6B6B6B' },
-  sepia: { bg: '#F1E6CE', text: '#40331F', muted: '#8A7753' },
-  night: { bg: '#121110', text: '#D8D3C8', muted: '#8C867A' },
+  paper: { bg: '#FBF8F1', text: '#2A2622', muted: '#7A7266', element: '#F2EDE1', selected: '#E7E0D0', border: '#E4DDCC', accent: '#B5502D' },
+  white: { bg: '#FFFFFF', text: '#1B1B1B', muted: '#6B6B6B', element: '#F3F3F1', selected: '#E8E8E5', border: '#E3E3E0', accent: '#B5502D' },
+  sepia: { bg: '#F1E6CE', text: '#40331F', muted: '#8A7753', element: '#E9DCBF', selected: '#DFD0AE', border: '#D8C7A3', accent: '#A4482A' },
+  night: { bg: '#121110', text: '#D8D3C8', muted: '#8C867A', element: '#1E1C1A', selected: '#2A2724', border: '#2F2C27', accent: '#E08A64' },
 } as const;
 export type PaperTone = keyof typeof Papers;
+
+/** A paper tone expressed as an app theme, so sheets and controls in the reader match the page. */
+export function paperTheme(tone: PaperTone): Theme {
+  const p = Papers[tone];
+  return {
+    text: p.text,
+    background: p.bg,
+    backgroundElement: p.element,
+    backgroundSelected: p.selected,
+    textSecondary: p.muted,
+    accent: p.accent,
+    border: p.border,
+  };
+}
 
 export const HighlightColors = {
   yellow: '#F6E27A88',
