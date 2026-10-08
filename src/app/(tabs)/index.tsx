@@ -160,7 +160,7 @@ export default function LibraryScreen() {
             item={item}
             selecting={selecting}
             selected={selected.includes(item.id)}
-            onPress={() => (selecting ? toggle(item.id) : router.push(`/article/${item.id}`))}
+            onPress={() => (selecting ? toggle(item.id) : router.push({ pathname: '/article/[id]', params: { id: item.id } }))}
             onLongPress={() => toggle(item.id)}
           />
         )}
@@ -253,7 +253,7 @@ function CopiedLinkBanner() {
     setSaving(false);
     setDismissed(true);
     if (!res.ok) return Alert.alert('Could not save', res.error);
-    router.push(`/article/${res.id}`);
+    router.push({ pathname: '/article/[id]', params: { id: res.id } });
   };
 
   let host = '';
