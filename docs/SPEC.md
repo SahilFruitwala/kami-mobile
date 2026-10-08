@@ -283,7 +283,7 @@ Theme (system/light/dark), reader defaults (same controls as the reader panel), 
 
 ### 7.11 Auth
 
-`@clerk/clerk-expo` (check the SDK-57-compatible release in Clerk's docs) with `expo-secure-store` token cache. Methods: whatever the web Clerk instance enables (email code/password and social via `expo-auth-session` / native OAuth — **VERIFY** which strategies are enabled). Route groups: `(auth)` for sign-in/up, `(app)` for the tabs; redirect based on `isSignedIn`. API client gets a fresh token per request via `getToken()` (cached by Clerk; do not store JWTs yourself). Sign-out wipes the SQLite user data, outbox (after warning if non-empty), query cache and SecureStore entries.
+`@clerk/expo` (`@clerk/clerk-expo` is deprecated) with `expo-secure-store` token cache and Clerk's experimental resource cache so a signed-in user can open the app offline. Sign-in uses **hosted authentication** (`useHostedAuth`, in-app browser, works in Expo Go), which offers whatever methods the Clerk instance enables — no per-method UI to build. Prerequisite: enable the Native API and register the bundle id / package on Clerk's Native applications page. Route groups: `(auth)` for sign-in/up, `(app)` for the tabs; redirect based on `isSignedIn`. API client gets a fresh token per request via `getToken()` (cached by Clerk; do not store JWTs yourself). Sign-out wipes the SQLite user data, outbox (after warning if non-empty), query cache and SecureStore entries.
 
 ### 7.12 Non-functional
 

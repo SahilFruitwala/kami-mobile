@@ -4,12 +4,14 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { Colors } from '@/constants/theme';
+import { AuthGate } from '@/lib/auth/gate';
+import { AuthProvider, authEnabled } from '@/lib/auth/provider';
 import { seedDevData } from '@/lib/dev-seed';
 import { startOutboxTriggers } from '@/lib/sync/outbox-runner';
 
 export default function RootLayout() {
   useEffect(() => {
-    void seedDevData();
+    if (!authEnabled) void seedDevData();
     return startOutboxTriggers();
   }, []);
 
@@ -23,12 +25,16 @@ export default function RootLayout() {
         colors: { ...base.colors, background: c.background, card: c.background, text: c.text, border: c.border, primary: c.accent },
       }}>
       <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="article/[id]" />
-        <Stack.Screen name="shelves/[kind]/[id]" />
-        <Stack.Screen name="add" options={{ presentation: 'modal' }} />
-      </Stack>
+      <AuthProvider>
+        <AuthGate>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="article/[id]" />
+            <Stack.Screen name="shelves/[kind]/[id]" />
+            <Stack.Screen name="add" options={{ presentation: 'modal' }} />
+          </Stack>
+        </AuthGate>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

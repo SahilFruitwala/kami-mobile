@@ -16,6 +16,8 @@ Reader: article HTML is converted to native blocks (`src/lib/html-blocks.ts`); h
 
 Still on the old local mock store (`src/lib/store.ts`): Feeds, Shelves and reader preferences.
 
-Not yet built: Clerk auth (see `docs/SPEC.md` §4 for the required backend change), connecting the app to the API, share-sheet capture, Trips, Extracts, TMDB/Open Library lookups, inline formatting (bold/links) in the reader.
+Auth: Clerk hosted sign-in via `@clerk/expo` (`src/lib/auth/`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env` to enable it; without them the app runs local-only. Signed-in sessions pull the library and replay queued writes (`src/lib/sync/`). It needs the backend change in `docs/SPEC.md` §4 before the API accepts bearer tokens, and the app must be added on Clerk's Native applications page.
+
+Not yet built: share-sheet capture, Trips, Extracts, TMDB/Open Library lookups, inline formatting (bold/links) in the reader.
 
 See `docs/SPEC.md` for the full plan.
