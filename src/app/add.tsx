@@ -1,5 +1,6 @@
+import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,18 +8,33 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useStore } from '@/lib/store';
+import { normalizeUrl, saveLink } from '@/lib/library-actions';
 
 export default function AddScreen() {
   const theme = useTheme();
-  const saveUrl = useStore((s) => s.saveUrl);
   const [url, setUrl] = useState('');
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const save = () => {
-    const article = saveUrl(url);
-    if (!article) return setError(true);
-    router.replace('/');
+  // Offer whatever link is on the clipboard.
+  useEffect(() => {
+    Clipboard.getStringAsync()
+      .then((text) => {
+        if (text && normalizeUrl(text)) setUrl((cur) => cur || text.trim());
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const save = async () => {
+    if (saving) return;
+    if (!normalizeUrl(url)) return setError('That does not look like a valid URL.');
+    setSaving(true);
+    const res = await saveLink(url);
+    setSaving(false);
+    if (!res.ok) return setError(res.error);
+    // Open straight into the article; the list updates underneath.
+    router.dismissTo('/');
+    router.push(`/article/${res.id}`);
   };
 
   return (
@@ -30,16 +46,23 @@ export default function AddScreen() {
           autoFocus
           placeholder="https://…"
           keyboardType="url"
+          autoCapitalize="none"
+          autoCorrect={false}
           returnKeyType="done"
           value={url}
+          editable={!saving}
           onChangeText={(t) => {
             setUrl(t);
-            setError(false);
+            setError(null);
           }}
           onSubmitEditing={save}
         />
-        {error ? <ThemedText type="small" style={{ color: '#C0392B' }}>That does not look like a valid URL.</ThemedText> : null}
-        <Button label="Save" onPress={save} disabled={!url.trim()} />
+        {error ? (
+          <ThemedText type="small" selectable style={{ color: '#C0392B' }}>
+            {error}
+          </ThemedText>
+        ) : null}
+        <Button label={saving ? 'Saving…' : 'Save'} onPress={save} disabled={!url.trim() || saving} />
         <Button label="Cancel" kind="plain" onPress={() => router.back()} />
       </View>
     </SafeAreaView>

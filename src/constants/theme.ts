@@ -50,13 +50,16 @@ export function paperTheme(tone: PaperTone): Theme {
   };
 }
 
+/** Ink colours, shared with the web app (vermilion / bamboo / sumi). Translucent so text stays legible. */
 export const HighlightColors = {
-  yellow: '#F6E27A88',
-  green: '#A8D8A488',
-  blue: '#9CC7EE88',
-  pink: '#F2A9C288',
+  vermilion: '#C84B3166',
+  bamboo: '#6E7D6A77',
+  sumi: '#43403A44',
 } as const;
 export type HighlightColor = keyof typeof HighlightColors;
+
+/** Opaque swatch colour for each ink. */
+export const HighlightSwatches: Record<HighlightColor, string> = { vermilion: '#C84B31', bamboo: '#6E7D6A', sumi: '#43403A' };
 
 export const Fonts = Platform.select({
   ios: { sans: 'system-ui', serif: 'ui-serif', rounded: 'ui-rounded', mono: 'ui-monospace' },

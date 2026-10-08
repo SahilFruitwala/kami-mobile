@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import * as WebBrowser from 'expo-web-browser';
@@ -18,12 +19,12 @@ import {
 import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { readMinutes } from '@/components/article-row';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, Empty, Field, IconButton, Sheet } from '@/components/ui';
+import { Button, Chip, ChipRow, Empty, Field, IconButton, Sheet } from '@/components/ui';
 import {
   Fonts,
   HighlightColors,
+  HighlightSwatches,
   MaxContentWidth,
   Papers,
   Spacing,
@@ -31,28 +32,73 @@ import {
   type HighlightColor,
   type PaperTone,
 } from '@/constants/theme';
+import { useFolders, useItem, useSavedProgress } from '@/hooks/use-library';
 import { ThemeOverride } from '@/hooks/use-theme';
-import { highlightRange, runs, sentenceRanges, trimRange, type Range } from '@/lib/highlights';
+import { API_URL, authHeaders } from '@/lib/api/client';
+import type { Highlight } from '@/lib/api/types';
+import { setProgress } from '@/lib/db/items';
+import { blockText, htmlToBlocks, type Block } from '@/lib/html-blocks';
+import { findQuote, runs, sentenceRanges, trimRange, type Range } from '@/lib/highlights';
+import {
+  addHighlight,
+  addTag,
+  fetchBody,
+  removeHighlight,
+  removeItems,
+  removeTag,
+  setArchived,
+  setFavorited,
+  setFolder,
+  setNote as setItemNote,
+  updateHighlight,
+} from '@/lib/library-actions';
 import { useStore } from '@/lib/store';
-import type { Highlight } from '@/lib/types';
 
-/** A sentence range inside one paragraph: `anchor` is where the long-press started, `focus` the last tap. */
+/** A sentence range inside one block: `anchor` is where the long-press started, `focus` the last tap. */
 type Selection = { block: number; anchor: number; focus: number };
+type Mark = { h: Highlight; r: Range };
 
-const blockText = (raw: string) => (raw.startsWith('# ') ? raw.slice(2) : raw);
-const blockSentences = (raw: string) => (raw.startsWith('# ') ? [{ start: 0, end: raw.length - 2 }] : sentenceRanges(raw));
+const hasText = (b: Block) => b.type !== 'image' && b.type !== 'hr';
+const sentencesOf = (b: Block) => (b.type === 'heading' || b.type === 'code' ? [{ start: 0, end: blockText(b).length }] : sentenceRanges(blockText(b)));
+
+/** Resolve an image URL: the app's own proxy paths need the API origin and a token; the rest are relative to the article. */
+function imageSource(src: string, articleUrl: string, headers: Record<string, string>) {
+  if (/^https?:\/\//i.test(src)) return { uri: src, headers: src.startsWith(API_URL) ? headers : undefined };
+  if (src.startsWith('/api/')) return { uri: `${API_URL}${src}`, headers };
+  try {
+    return { uri: new URL(src, articleUrl).href };
+  } catch {
+    return { uri: src };
+  }
+}
 
 export default function ReaderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const article = useStore((s) => s.articles.find((a) => a.id === id));
-  const allHighlights = useStore((s) => s.highlights);
+  const { data: item } = useItem(id);
+  const { data: savedProgress } = useSavedProgress(id);
+  const { data: folders } = useFolders();
   const prefs = useStore((s) => s.prefs);
-  const { patchArticle, deleteArticle, addHighlight, patchHighlight, deleteHighlight, setPrefs } = useStore.getState();
+  const { setPrefs } = useStore.getState();
   const insets = useSafeAreaInsets();
 
-  const highlights = useMemo(() => allHighlights.filter((h) => h.articleId === id), [allHighlights, id]);
   const paper = Papers[prefs.paper];
   const theme = useMemo(() => paperTheme(prefs.paper), [prefs.paper]);
+  const blocks = useMemo(() => htmlToBlocks(item?.contentHtml ?? ''), [item?.contentHtml]);
+
+  // Highlights are saved as quotes; find each in the first block that contains it.
+  const marksByBlock = useMemo(() => {
+    const map = new Map<number, Mark[]>();
+    for (const h of item?.highlights ?? []) {
+      for (let i = 0; i < blocks.length; i++) {
+        const r = hasText(blocks[i]) ? findQuote(blockText(blocks[i]), h.text) : null;
+        if (r) {
+          map.set(i, [...(map.get(i) ?? []), { h, r }]);
+          break;
+        }
+      }
+    }
+    return map;
+  }, [item?.highlights, blocks]);
 
   const [type, setType] = useState(false);
   const [details, setDetails] = useState(false);
@@ -61,9 +107,13 @@ export default function ReaderScreen() {
   const [note, setNote] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
   const [articleNote, setArticleNote] = useState('');
-  const [tags, setTags] = useState('');
+  const [newTag, setNewTag] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const [panelH, setPanelH] = useState(0);
+  const [readFraction, setReadFraction] = useState(0);
+  const [headers, setHeaders] = useState<Record<string, string>>({});
+  const [fetchState, setFetchState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   const scroll = useRef<ScrollView>(null);
   const restored = useRef(false);
@@ -72,12 +122,29 @@ export default function ReaderScreen() {
   const viewportH = useRef(0);
   const columnY = useRef(0);
   const blockLayout = useRef<Record<number, { y: number; h: number }>>({});
+  const fetched = useRef(false);
 
   useEffect(() => () => void Speech.stop(), []);
+  useEffect(() => {
+    void authHeaders().then(setHeaders);
+  }, []);
 
-  const current = editing ? highlights.find((h) => h.id === editing) : undefined;
+  // A link saved while offline has no body yet: fetch it once when opened.
+  const missingBody = item != null && !item.contentHtml;
+  useEffect(() => {
+    if (!missingBody || fetched.current) return;
+    fetched.current = true;
+    setFetchState('loading');
+    void fetchBody(id).then((err) => {
+      setFetchError(err);
+      setFetchState(err ? 'failed' : 'idle');
+    });
+  }, [missingBody, id]);
+
+  const current = editing ? (item?.highlights.find((h) => h.id === editing) ?? null) : null;
+  const currentBlock = current ? ([...marksByBlock].find(([, ms]) => ms.some((m) => m.h.id === current.id))?.[0] ?? null) : null;
   const panelOpen = sel != null || current != null;
-  const activeBlock = sel?.block ?? current?.block;
+  const activeBlock = sel?.block ?? currentBlock ?? undefined;
 
   // Keep the paragraph being highlighted above the panel.
   useEffect(() => {
@@ -91,7 +158,15 @@ export default function ReaderScreen() {
     }
   }, [activeBlock, panelH]);
 
-  if (!article) {
+  if (item === undefined || savedProgress === undefined) {
+    return (
+      <SafeAreaView style={[styles.flex, { backgroundColor: paper.bg }]}>
+        <Empty icon="hourglass-outline" title="Opening…" />
+      </SafeAreaView>
+    );
+  }
+
+  if (item === null) {
     return (
       <SafeAreaView style={[styles.flex, { backgroundColor: paper.bg }]}>
         <Empty icon="alert-circle-outline" title="Article not found" hint="It may have been deleted." />
@@ -108,7 +183,8 @@ export default function ReaderScreen() {
     const p = Math.min(1, Math.max(0, contentOffset.y / max));
     if (Math.abs(p - lastSaved.current) > 0.02 || p === 1) {
       lastSaved.current = p;
-      patchArticle(article.id, { progress: p });
+      setReadFraction(p);
+      void setProgress(item.id, p);
     }
   };
 
@@ -118,7 +194,7 @@ export default function ReaderScreen() {
       return setSpeaking(false);
     }
     setSpeaking(true);
-    Speech.speak(article.blocks.map(blockText).join('\n\n'), {
+    Speech.speak(blocks.filter(hasText).map(blockText).join('\n\n'), {
       onDone: () => setSpeaking(false),
       onStopped: () => setSpeaking(false),
       onError: () => setSpeaking(false),
@@ -127,11 +203,11 @@ export default function ReaderScreen() {
 
   /** Selected character range (whitespace trimmed) for the current sentence selection. */
   const selRange = (s: Selection): Range => {
-    const raw = article.blocks[s.block];
-    const sentences = blockSentences(raw);
+    const b = blocks[s.block];
+    const sentences = sentencesOf(b);
     const a = sentences[Math.min(s.anchor, s.focus)];
-    const b = sentences[Math.max(s.anchor, s.focus)];
-    return trimRange(blockText(raw), { start: a.start, end: b.end });
+    const z = sentences[Math.max(s.anchor, s.focus)];
+    return trimRange(blockText(b), { start: a.start, end: z.end });
   };
 
   const closePanel = () => {
@@ -150,49 +226,30 @@ export default function ReaderScreen() {
 
   const openHighlight = (h: Highlight) => {
     setSel(null);
-    setNote(h.note ?? '');
+    setNote(h.note);
     setNoteOpen(!!h.note);
     setEditing(h.id);
   };
 
   const selectParagraph = () => {
     if (!sel) return;
-    setSel({ block: sel.block, anchor: 0, focus: blockSentences(article.blocks[sel.block]).length - 1 });
+    setSel({ block: sel.block, anchor: 0, focus: sentencesOf(blocks[sel.block]).length - 1 });
   };
 
   const applyColor = (color: HighlightColor) => {
     if (current) {
-      patchHighlight(current.id, { color, note: note.trim() || undefined });
+      void updateHighlight(item.id, current.id, { color, note: note.trim() });
       return closePanel();
     }
     if (!sel) return;
     const r = selRange(sel);
-    const text = blockText(article.blocks[sel.block]);
-    if (r.end <= r.start) return closePanel();
-    addHighlight({
-      articleId: article.id,
-      block: sel.block,
-      start: r.start,
-      end: r.end,
-      text: text.slice(r.start, r.end),
-      color,
-      note: note.trim() || undefined,
-    });
+    const text = blockText(blocks[sel.block]).slice(r.start, r.end);
+    if (!text.trim()) return closePanel();
+    void addHighlight(item.id, text, color, note.trim());
     closePanel();
   };
 
-  const panelText = current
-    ? (() => {
-        const text = blockText(article.blocks[current.block] ?? '');
-        const r = highlightRange(current, text);
-        return text.slice(r.start, r.end) || current.text;
-      })()
-    : sel
-      ? (() => {
-          const r = selRange(sel);
-          return blockText(article.blocks[sel.block]).slice(r.start, r.end);
-        })()
-      : '';
+  const panelText = current ? current.text : sel ? blockText(blocks[sel.block]).slice(selRange(sel).start, selRange(sel).end) : '';
 
   const copy = async () => {
     await Clipboard.setStringAsync(panelText);
@@ -207,7 +264,7 @@ export default function ReaderScreen() {
         style: 'destructive',
         onPress: () => {
           router.back();
-          deleteArticle(article.id);
+          void removeItems([item.id]);
         },
       },
     ]);
@@ -215,61 +272,103 @@ export default function ReaderScreen() {
   const fontFamily = prefs.serif ? Fonts.serif : Fonts.sans;
   const selectedTint = paper.accent + '38';
 
-  const renderBlock = (raw: string, i: number) => {
-    const heading = raw.startsWith('# ');
-    const text = blockText(raw);
-    const sentences = blockSentences(raw);
-    const marks = highlights.filter((h) => h.block === i).map((h) => ({ h, r: highlightRange(h, text) }));
+  const renderText = (b: Block, i: number, size: number, extra: object) => {
+    const text = blockText(b);
+    const sentences = sentencesOf(b);
+    const marks = marksByBlock.get(i) ?? [];
     const pieces = runs(text, sentences, marks.map((m) => m.r));
     const chosen = sel?.block === i ? selRange(sel) : null;
-    const size = heading ? prefs.fontSize + 4 : prefs.fontSize;
-    const notes = marks.filter((m) => m.h.note).sort((a, b) => a.r.start - b.r.start);
 
     return (
-      <View
-        key={i}
-        onLayout={(e) => (blockLayout.current[i] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height })}>
-        <Text
-          accessibilityHint={i === 0 ? 'Long press a sentence to highlight it' : undefined}
-          style={{
-            color: paper.text,
-            fontFamily: heading ? Fonts.serif : fontFamily,
-            fontSize: size,
-            lineHeight: size * (heading ? 1.3 : prefs.lineHeight),
-            fontWeight: heading ? '700' : '400',
-          }}>
-          {pieces.map((p) => {
-            const mark = marks.find((m) => p.start >= m.r.start && p.end <= m.r.end);
-            const sentence = Math.max(0, sentences.findIndex((s) => p.start >= s.start && p.start < s.end));
-            const selected = chosen != null && p.start >= chosen.start && p.end <= chosen.end;
-            const onPress =
-              sel != null
-                ? () => (sel.block === i ? setSel({ ...sel, focus: sentence }) : startSelection(i, sentence))
-                : mark
-                  ? () => openHighlight(mark.h)
-                  : Platform.OS === 'web'
-                    ? () => startSelection(i, sentence) // react-native-web Text has no long press
-                    : undefined;
-            return (
-              <Text
-                key={p.start}
-                suppressHighlighting
-                onPress={onPress}
-                onLongPress={() => (mark && sel == null ? openHighlight(mark.h) : startSelection(i, sentence))}
-                style={{
-                  backgroundColor: selected
-                    ? selectedTint
-                    : mark
-                      ? HighlightColors[mark.h.color]
-                      : undefined,
-                  textDecorationLine: selected || mark?.h.id === editing ? 'underline' : 'none',
-                  textDecorationColor: paper.accent,
-                }}>
-                {text.slice(p.start, p.end)}
-              </Text>
-            );
-          })}
-        </Text>
+      <Text style={{ color: paper.text, fontSize: size, ...extra }}>
+        {pieces.map((p) => {
+          const mark = marks.find((m) => p.start >= m.r.start && p.end <= m.r.end);
+          const sentence = Math.max(0, sentences.findIndex((s) => p.start >= s.start && p.start < s.end));
+          const selected = chosen != null && p.start >= chosen.start && p.end <= chosen.end;
+          const onPress =
+            sel != null
+              ? () => (sel.block === i ? setSel({ ...sel, focus: sentence }) : startSelection(i, sentence))
+              : mark
+                ? () => openHighlight(mark.h)
+                : Platform.OS === 'web'
+                  ? () => startSelection(i, sentence) // react-native-web Text has no long press
+                  : undefined;
+          return (
+            <Text
+              key={p.start}
+              suppressHighlighting
+              onPress={onPress}
+              onLongPress={() => (mark && sel == null ? openHighlight(mark.h) : startSelection(i, sentence))}
+              style={{
+                backgroundColor: selected ? selectedTint : mark ? HighlightColors[mark.h.color] : undefined,
+                textDecorationLine: selected || mark?.h.id === editing ? 'underline' : 'none',
+                textDecorationColor: paper.accent,
+              }}>
+              {text.slice(p.start, p.end)}
+            </Text>
+          );
+        })}
+      </Text>
+    );
+  };
+
+  const renderBlock = (b: Block, i: number) => {
+    const size = prefs.fontSize;
+    const body = { fontFamily, lineHeight: size * prefs.lineHeight };
+    const notes = (marksByBlock.get(i) ?? []).filter((m) => m.h.note).sort((a, z) => a.r.start - z.r.start);
+
+    let content: React.ReactNode;
+    switch (b.type) {
+      case 'heading': {
+        const hs = size + (b.level <= 2 ? 4 : 2);
+        content = renderText(b, i, hs, { fontFamily: Fonts.serif, fontWeight: '700', lineHeight: hs * 1.3 });
+        break;
+      }
+      case 'quote':
+        content = (
+          <View style={[styles.quoteBar, { borderLeftColor: paper.border }]}>
+            {renderText(b, i, size, { ...body, fontStyle: 'italic' })}
+          </View>
+        );
+        break;
+      case 'li':
+        content = (
+          <View style={styles.liRow}>
+            <Text style={{ color: paper.muted, fontSize: size, lineHeight: body.lineHeight, minWidth: 22 }}>{b.marker}</Text>
+            <View style={styles.flex}>{renderText(b, i, size, body)}</View>
+          </View>
+        );
+        break;
+      case 'code':
+        content = (
+          <ScrollView horizontal style={[styles.code, { backgroundColor: paper.element }]}>
+            <Text selectable style={{ color: paper.text, fontFamily: Fonts.mono, fontSize: size - 3 }}>
+              {b.text}
+            </Text>
+          </ScrollView>
+        );
+        break;
+      case 'image':
+        content = (
+          <Image
+            source={imageSource(b.src, item.url, headers)}
+            accessibilityLabel={b.alt || undefined}
+            contentFit="contain"
+            style={styles.image}
+            transition={150}
+          />
+        );
+        break;
+      case 'hr':
+        content = <View style={[styles.hr, { backgroundColor: paper.border }]} />;
+        break;
+      default:
+        content = renderText(b, i, size, body);
+    }
+
+    return (
+      <View key={i} onLayout={(e) => (blockLayout.current[i] = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height })}>
+        {content}
         {notes.map((m) => (
           <Pressable key={m.h.id} onPress={() => openHighlight(m.h)} accessibilityRole="button" accessibilityLabel="Edit note">
             <ThemedText type="small" style={{ color: paper.muted, marginTop: Spacing.one }}>
@@ -289,10 +388,19 @@ export default function ReaderScreen() {
             <IconButton name="chevron-back" label="Back" color={paper.text} onPress={() => router.back()} />
             <View style={styles.barRight}>
               <IconButton name={speaking ? 'stop-circle-outline' : 'headset-outline'} label={speaking ? 'Stop listening' : 'Listen'} color={paper.text} onPress={toggleSpeak} />
-              <IconButton name={article.favorite ? 'heart' : 'heart-outline'} label="Favorite" color={article.favorite ? '#C0502D' : paper.text} onPress={() => patchArticle(article.id, { favorite: !article.favorite })} />
-              <IconButton name={article.status === 'archive' ? 'arrow-undo-outline' : 'archive-outline'} label={article.status === 'archive' ? 'Move to inbox' : 'Archive'} color={paper.text} onPress={() => patchArticle(article.id, { status: article.status === 'archive' ? 'inbox' : 'archive' })} />
+              <IconButton name={item.favorited ? 'heart' : 'heart-outline'} label="Favorite" color={item.favorited ? '#C0502D' : paper.text} onPress={() => void setFavorited([item.id], !item.favorited)} />
+              <IconButton name={item.archived ? 'arrow-undo-outline' : 'archive-outline'} label={item.archived ? 'Move to inbox' : 'Archive'} color={paper.text} onPress={() => void setArchived([item.id], !item.archived)} />
               <IconButton name="text-outline" label="Typography" color={paper.text} onPress={() => setType(true)} />
-              <IconButton name="ellipsis-horizontal" label="Details" color={paper.text} onPress={() => { setArticleNote(article.note ?? ''); setTags(article.tags.join(', ')); setDetails(true); }} />
+              <IconButton
+                name="ellipsis-horizontal"
+                label="Details"
+                color={paper.text}
+                onPress={() => {
+                  setArticleNote(item.note);
+                  setNewTag('');
+                  setDetails(true);
+                }}
+              />
             </View>
           </View>
 
@@ -300,32 +408,61 @@ export default function ReaderScreen() {
             ref={scroll}
             onScroll={onScroll}
             scrollEventThrottle={64}
+            keyboardShouldPersistTaps="handled"
             onLayout={(e) => (viewportH.current = e.nativeEvent.layout.height)}
             onContentSizeChange={(_, h) => {
-              if (!restored.current && article.progress > 0 && article.progress < 1) {
+              if (!restored.current && savedProgress > 0 && savedProgress < 1 && h > viewportH.current) {
                 restored.current = true;
-                scroll.current?.scrollTo({ y: article.progress * h, animated: false });
+                scroll.current?.scrollTo({ y: savedProgress * (h - viewportH.current), animated: false });
               }
             }}
             contentContainerStyle={[styles.content, { paddingBottom: (panelOpen ? panelH : 0) + Spacing.six }]}>
             <View style={styles.column} onLayout={(e) => (columnY.current = e.nativeEvent.layout.y)}>
-              <Pressable onPress={() => WebBrowser.openBrowserAsync(article.url)} accessibilityRole="link">
+              <Pressable onPress={() => WebBrowser.openBrowserAsync(item.url)} accessibilityRole="link">
                 <ThemedText type="caption" style={{ color: paper.muted }}>
-                  {article.site}
-                  {article.author ? ` · ${article.author}` : ''} · {readMinutes(article)} min
+                  {item.siteName}
+                  {item.author ? ` · ${item.author}` : ''}
+                  {item.readingMinutes ? ` · ${item.readingMinutes} min` : ''}
                 </ThemedText>
               </Pressable>
-              <ThemedText style={{ color: paper.text, fontFamily: Fonts.serif, fontSize: prefs.fontSize + 12, lineHeight: (prefs.fontSize + 12) * 1.2, fontWeight: '700' }}>
-                {article.title}
+              <ThemedText selectable style={{ color: paper.text, fontFamily: Fonts.serif, fontSize: prefs.fontSize + 12, lineHeight: (prefs.fontSize + 12) * 1.2, fontWeight: '700' }}>
+                {item.title}
               </ThemedText>
-              {article.blocks.map(renderBlock)}
-              <Button label="Open original" kind="plain" onPress={() => WebBrowser.openBrowserAsync(article.url)} />
+
+              {missingBody ? (
+                <View style={styles.status}>
+                  <ThemedText style={{ color: paper.muted }}>
+                    {fetchState === 'failed'
+                      ? `Could not fetch the full text${fetchError ? `: ${fetchError}` : '.'}`
+                      : 'Fetching the full text…'}
+                  </ThemedText>
+                  {fetchState === 'failed' ? (
+                    <Button
+                      label="Try again"
+                      kind="plain"
+                      onPress={() => {
+                        setFetchState('loading');
+                        void fetchBody(id).then((err) => {
+                          setFetchError(err);
+                          setFetchState(err ? 'failed' : 'idle');
+                        });
+                      }}
+                    />
+                  ) : null}
+                </View>
+              ) : blocks.length === 0 ? (
+                <ThemedText style={{ color: paper.muted }}>There is no readable text in this article.</ThemedText>
+              ) : (
+                blocks.map(renderBlock)
+              )}
+
+              <Button label="Open original" kind="plain" onPress={() => WebBrowser.openBrowserAsync(item.url)} />
             </View>
           </ScrollView>
 
           {panelOpen ? null : (
             <View style={[styles.progress, { backgroundColor: paper.muted + '33', marginBottom: insets.bottom }]}>
-              <View style={{ height: 2, width: `${article.progress * 100}%`, backgroundColor: paper.accent }} />
+              <View style={{ height: 2, width: `${readFraction * 100}%`, backgroundColor: paper.accent }} />
             </View>
           )}
 
@@ -352,14 +489,22 @@ export default function ReaderScreen() {
                     accessibilityLabel={`Highlight ${c}`}
                     accessibilityState={{ selected: current?.color === c }}
                     onPress={() => applyColor(c)}
-                    style={[styles.swatch, { backgroundColor: HighlightColors[c], borderColor: current?.color === c ? paper.text : paper.border }]}
+                    style={[styles.swatch, { backgroundColor: HighlightSwatches[c], borderColor: current?.color === c ? paper.text : paper.border }]}
                   />
                 ))}
                 <View style={styles.spacer} />
                 <IconButton name={noteOpen ? 'create' : 'create-outline'} label="Add note" color={paper.text} onPress={() => setNoteOpen((v) => !v)} />
                 <IconButton name="copy-outline" label="Copy" color={paper.text} onPress={copy} />
                 {current ? (
-                  <IconButton name="trash-outline" label="Remove highlight" color="#C0392B" onPress={() => { deleteHighlight(current.id); closePanel(); }} />
+                  <IconButton
+                    name="trash-outline"
+                    label="Remove highlight"
+                    color="#C0392B"
+                    onPress={() => {
+                      void removeHighlight(item.id, current.id);
+                      closePanel();
+                    }}
+                  />
                 ) : (
                   <IconButton name="reorder-four-outline" label="Select whole paragraph" color={paper.text} onPress={selectParagraph} />
                 )}
@@ -394,20 +539,46 @@ export default function ReaderScreen() {
         </Sheet>
 
         <Sheet visible={details} onClose={() => setDetails(false)} title="Details">
-          <Field placeholder="Tags, comma separated" value={tags} onChangeText={setTags} />
-          <Field placeholder="Folder" defaultValue={article.folder} onEndEditing={(e) => patchArticle(article.id, { folder: e.nativeEvent.text.trim() || undefined })} />
+          <ChipRow>
+            {item.tags.map((t) => (
+              <Chip key={t} label={`#${t} ✕`} selected onPress={() => void removeTag(item.id, t)} />
+            ))}
+          </ChipRow>
+          <Field
+            placeholder="Add a tag"
+            value={newTag}
+            onChangeText={setNewTag}
+            autoCapitalize="none"
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void addTag(item.id, newTag.replace(/^#/, ''));
+              setNewTag('');
+            }}
+          />
+          {(folders ?? []).length ? (
+            <ChipRow>
+              <Chip label="No folder" selected={item.folderId === null} onPress={() => void setFolder(item.id, null)} />
+              {(folders ?? []).map((f) => (
+                <Chip key={f.id} label={f.name} selected={item.folderId === f.id} onPress={() => void setFolder(item.id, f.id)} />
+              ))}
+            </ChipRow>
+          ) : null}
           <Field placeholder="Note on this article" value={articleNote} onChangeText={setArticleNote} multiline />
           <Button
-            label="Save"
+            label="Save note"
             onPress={() => {
-              patchArticle(article.id, {
-                tags: [...new Set(tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean))],
-                note: articleNote.trim() || undefined,
-              });
+              if (articleNote !== item.note) void setItemNote(item.id, articleNote.trim());
               setDetails(false);
             }}
           />
-          <Button label="Delete article" kind="danger" onPress={() => { setDetails(false); confirmDelete(); }} />
+          <Button
+            label="Delete article"
+            kind="danger"
+            onPress={() => {
+              setDetails(false);
+              confirmDelete();
+            }}
+          />
         </Sheet>
       </SafeAreaView>
     </ThemeOverride.Provider>
@@ -439,4 +610,10 @@ const styles = StyleSheet.create({
   panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   quote: { fontSize: 15, lineHeight: 21, fontStyle: 'italic' },
   noteRow: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.two },
+  quoteBar: { borderLeftWidth: 3, paddingLeft: Spacing.three },
+  liRow: { flexDirection: 'row', gap: Spacing.one, paddingLeft: Spacing.two },
+  code: { borderRadius: 8, padding: Spacing.three },
+  image: { width: '100%', aspectRatio: 16 / 9, borderRadius: 8 },
+  hr: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.two },
+  status: { gap: Spacing.two, paddingVertical: Spacing.three },
 });

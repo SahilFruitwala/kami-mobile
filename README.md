@@ -10,8 +10,12 @@ pnpm lint && npx tsc --noEmit
 
 ## Status
 
-v1 shell running on a **local mock data layer** (`src/lib/store.ts`, persisted with `expo-sqlite/kv-store`). All data mutations go through that one store so it can be swapped for the KAMI API + an offline outbox.
+Library, Reader, Vault and Add now run on a **local SQLite store** (`src/lib/db/`) with an offline write queue and sync engine (`src/lib/sync/`) written against the real KAMI API (`src/lib/api/`, mirrored from the web app). Until sign-in and the backend auth change land, nothing is sent: writes stay queued and a few sample articles are seeded in dev (`src/lib/dev-seed.ts`).
 
-Implemented: Library (search, inbox/archive/favorites, tags, bulk actions, paste-a-link capture), Reader (typography, paper tones, progress resume, sentence-range highlights — long-press a sentence, tap others to extend — with colours, notes and copy, text-to-speech, open original), Feeds (unread/all/saved, save to library, add feed), Shelves (movies/series/books/wishlist; detail pages at `/shelves/<movies|series|books>/<id>` like web, with status actions, notes, book page progress and a season/episode tracker), Vault (all highlights, edit, export), Settings (theme, reader defaults).
+Reader: article HTML is converted to native blocks (`src/lib/html-blocks.ts`); highlights are stored as quotes (same model as the web, inks vermilion / bamboo / sumi) and anchored at render time.
 
-Not yet built (needs the full spec/backend): Clerk auth, real API + outbox sync, OS share-sheet capture, Trips, Extracts, word-level (free) text-selection highlights, TMDB/Open Library lookups and "where to watch", server-side article extraction.
+Still on the old local mock store (`src/lib/store.ts`): Feeds, Shelves and reader preferences.
+
+Not yet built: Clerk auth (see `docs/SPEC.md` §4 for the required backend change), connecting the app to the API, share-sheet capture, Trips, Extracts, TMDB/Open Library lookups, inline formatting (bold/links) in the reader.
+
+See `docs/SPEC.md` for the full plan.

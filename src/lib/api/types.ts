@@ -1,0 +1,134 @@
+/**
+ * Request/response contracts shared with the KAMI web API.
+ * Mirrors `../kami/src/lib/api/types.ts`, `src/lib/store.ts` and `src/lib/article-types.ts` — keep in sync.
+ */
+
+export type HighlightColorId = 'vermilion' | 'bamboo' | 'sumi';
+export const HIGHLIGHT_NOTE_MAX = 1000;
+
+export type Highlight = {
+  id: string;
+  text: string;
+  note: string;
+  createdAt: number;
+  color: HighlightColorId;
+};
+
+export type Folder = { id: string; name: string };
+
+export type ArticleSource = 'blog' | 'x';
+
+export type Article = {
+  url: string;
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  siteName: string;
+  published: string | null;
+  excerpt: string;
+  contentHtml: string;
+  wordCount: number;
+  readingMinutes: number;
+  source: ArticleSource;
+  heroImage: string | null;
+};
+
+export type ExtractOutcome = { ok: true; article: Article } | { ok: false; error: string };
+
+export type LibraryItem = {
+  id: string;
+  url: string;
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  siteName: string;
+  source: ArticleSource;
+  wordCount: number;
+  readingMinutes: number;
+  excerpt: string;
+  contentHtml: string;
+  heroImage: string | null;
+  published: string | null;
+  savedAt: number;
+  archived: boolean;
+  tags: string[];
+  folderId: string | null;
+  highlights: Highlight[];
+  favorited: boolean;
+  note: string;
+};
+
+export type TagOp =
+  | { op: 'add'; tag: string }
+  | { op: 'remove'; tag: string }
+  | { op: 'rename'; from: string; to: string };
+
+export type HighlightOp =
+  | { op: 'add'; highlight: Highlight }
+  | { op: 'remove'; id: string }
+  | { op: 'update'; id: string; color?: HighlightColorId; note?: string };
+
+export type LibrarySnapshot = { library: LibraryItem[]; folders: Folder[] };
+
+/** Keyset cursor into the `saved_at DESC, id DESC` ordering. */
+export type LibraryCursor = { savedAt: number; id: string };
+
+export type LibraryPage = {
+  library: LibraryItem[];
+  /** Full folder list on the first page; empty on follow-ups. */
+  folders: Folder[];
+  nextCursor: LibraryCursor | null;
+  /** Total article count — first page only. */
+  total: number | null;
+};
+
+export const LIBRARY_BOOT_LIMIT = 100;
+
+export type BulkSaveLinksResult = {
+  saved: LibraryItem[];
+  skipped: string[];
+  errors: { url: string; error: string }[];
+};
+
+/* ---------- Shelves ---------- */
+
+export type ShelfTab = 'movie' | 'tv' | 'book' | 'wishlist';
+export type ShelfType = ShelfTab | 'restaurant' | 'place';
+/** Server enum. Note: the old mock used planned/active. */
+export type ItemStatus = 'to_try' | 'in_progress' | 'done' | 'abandoned';
+
+export type ShelfCard = {
+  id: string;
+  type: ShelfType;
+  title: string;
+  imageUrl: string | null;
+  status: ItemStatus;
+  subtitle: string | null;
+  overview: string | null;
+  year: number | null;
+  createdAt: number;
+  completedAt: number | null;
+  episodesWatched: number | null;
+  totalEpisodes: number | null;
+  lastEpisode: string | null;
+  /** Books only — 0–100. */
+  progressPercent: number | null;
+};
+
+/** Raw DB row after JSON round-trip; fields vary per type (see web `ShelfDetail`). */
+export type ShelfDetail = {
+  type: ShelfTab;
+  item: Record<string, unknown> & { id: string; title: string; status: ItemStatus };
+  genres?: string[];
+  episodesTicked?: number;
+};
+
+export type ShelfDuplicate = { id: string; title: string; status: string };
+
+export type EpisodeRow = { season: number; number: number; title: string; airDate: string | null; watched: boolean };
+export type SeasonRow = { season: number; name: string; episodeCount: number; watchedCount: number };
+export type ShowSeasons = { seasons: SeasonRow[]; hasTmdb: boolean; watchedTotal: number; unmatched: number };
+
+export type LookupResult = { title: string; imageUrl?: string; link?: string; metadata: Record<string, string> };
+export type WatchProvider = { name: string; logo?: string };
+export type CountryWatch = { code: string; name: string; streaming: WatchProvider[]; rent: WatchProvider[]; link?: string };

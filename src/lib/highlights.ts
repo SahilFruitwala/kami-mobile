@@ -1,5 +1,3 @@
-import type { Highlight } from './types';
-
 export type Range = { start: number; end: number };
 
 /** Split a paragraph into sentence ranges that cover the whole string (trailing space included). */
@@ -19,11 +17,17 @@ export function sentenceRanges(text: string): Range[] {
   return out;
 }
 
-/** Range a highlight covers inside its block; legacy highlights without offsets cover the whole block. */
-export function highlightRange(h: Pick<Highlight, 'start' | 'end'>, text: string): Range {
-  const start = Math.max(0, Math.min(h.start ?? 0, text.length));
-  const end = Math.max(start, Math.min(h.end ?? text.length, text.length));
-  return { start, end };
+const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Locate a highlight's saved quote inside a block's text (first whitespace-tolerant match), like the web
+ * reader does. Returns null when the quote isn't in this block.
+ */
+export function findQuote(text: string, quote: string): Range | null {
+  const words = quote.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
+  if (!words.length) return null;
+  const m = new RegExp(words.join('\\s+')).exec(text);
+  return m ? { start: m.index, end: m.index + m[0].length } : null;
 }
 
 /** Drop surrounding whitespace so stored ranges hug the words. */

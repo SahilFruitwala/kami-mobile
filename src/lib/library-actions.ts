@@ -1,0 +1,248 @@
+import { randomUUID } from 'expo-crypto';
+
+import { articlesApi } from '@/lib/api/articles';
+import { ApiError } from '@/lib/api/client';
+import { HIGHLIGHT_NOTE_MAX, type Article, type Highlight, type HighlightColorId, type LibraryItem } from '@/lib/api/types';
+import { deleteFolderLocal, deleteItemsLocal, findItemIdByUrl, getItem, patchItemLocal, upsertFolderLocal, upsertItems } from '@/lib/db/items';
+import { enqueue } from '@/lib/db/outbox';
+import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
+import { flushOutbox } from '@/lib/sync/outbox-runner';
+
+/**
+ * Every library mutation: apply to SQLite immediately (optimistic), queue the server write, then
+ * try to flush. Screens call these — never the API directly — so offline just works.
+ */
+
+const kick = () => void flushOutbox();
+
+export function normalizeTag(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').slice(0, 28);
+}
+
+export function normalizeUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    return u.hostname.includes('.') ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function articleToItem(a: Article, extras: Partial<LibraryItem> = {}): LibraryItem {
+  return {
+    id: randomUUID(),
+    url: a.url,
+    canonicalUrl: a.canonicalUrl || a.url,
+    title: a.title,
+    author: a.author,
+    siteName: a.siteName,
+    source: a.source,
+    wordCount: a.wordCount,
+    readingMinutes: a.readingMinutes,
+    excerpt: a.excerpt,
+    contentHtml: a.contentHtml,
+    heroImage: a.heroImage,
+    published: a.published,
+    savedAt: Date.now(),
+    archived: false,
+    tags: [],
+    folderId: null,
+    highlights: [],
+    favorited: false,
+    note: '',
+    ...extras,
+  };
+}
+
+/** A link we couldn't extract (offline / failed): title from the URL, body filled in later. */
+function linkOnlyItem(href: string): LibraryItem {
+  const u = new URL(href);
+  const site = u.hostname.replace(/^www\./, '');
+  const slug = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? site).replace(/[-_]+/g, ' ').replace(/\.\w+$/, '');
+  return articleToItem(
+    {
+      url: href, canonicalUrl: href, title: slug.charAt(0).toUpperCase() + slug.slice(1), author: '', siteName: site,
+      published: null, excerpt: '', contentHtml: '', wordCount: 0, readingMinutes: 0, source: 'blog', heroImage: null,
+    },
+  );
+}
+
+export type SaveResult =
+  | { ok: true; id: string; existing: boolean; pending: boolean }
+  | { ok: false; error: string };
+
+/** Save a URL: extract on the server; if that fails or we're offline, keep a link-only stub to extract later. */
+export async function saveLink(raw: string): Promise<SaveResult> {
+  const href = normalizeUrl(raw);
+  if (!href) return { ok: false, error: 'That does not look like a link.' };
+  const existing = await findItemIdByUrl(href);
+  if (existing) return { ok: true, id: existing, existing: true, pending: false };
+
+  let item: LibraryItem | null = null;
+  try {
+    const res = await articlesApi.extract(href);
+    if (res.ok) item = articleToItem(res.article);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return { ok: false, error: 'Please sign in again.' };
+    // network / rate limit / server error → fall back to a stub below
+  }
+  const pending = item === null;
+  item ??= linkOnlyItem(href);
+  await upsertItems([{ ...item, pending }]);
+  await enqueue({ kind: 'item.upsert', itemId: item.id });
+  kick();
+  return { ok: true, id: item.id, existing: false, pending };
+}
+
+export async function setArchived(ids: string[], archived: boolean) {
+  for (const id of ids) {
+    await patchItemLocal(id, { archived });
+    await enqueue({ kind: 'item.patch', itemId: id, patch: { archived } });
+  }
+  kick();
+}
+
+export async function setFavorited(ids: string[], favorited: boolean) {
+  for (const id of ids) {
+    await patchItemLocal(id, { favorited });
+    await enqueue({ kind: 'item.patch', itemId: id, patch: { favorited } });
+  }
+  kick();
+}
+
+export async function setNote(id: string, note: string) {
+  await patchItemLocal(id, { note });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { note } });
+  kick();
+}
+
+export async function setFolder(id: string, folderId: string | null) {
+  await patchItemLocal(id, { folderId });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { folderId } });
+  kick();
+}
+
+export async function removeItems(ids: string[]) {
+  await deleteItemsLocal(ids);
+  for (const id of ids) await enqueue({ kind: 'item.delete', itemId: id });
+  kick();
+}
+
+/* ---------- tags ---------- */
+
+export async function addTag(id: string, raw: string) {
+  const tag = normalizeTag(raw);
+  const item = await getItem(id);
+  if (!tag || !item) return;
+  await patchItemLocal(id, { tags: applyTagOps(item.tags, [{ op: 'add', tag }]) });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { tagOps: [{ op: 'add', tag }] } });
+  kick();
+}
+
+export async function removeTag(id: string, tag: string) {
+  const item = await getItem(id);
+  if (!item) return;
+  await patchItemLocal(id, { tags: applyTagOps(item.tags, [{ op: 'remove', tag }]) });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { tagOps: [{ op: 'remove', tag }] } });
+  kick();
+}
+
+/* ---------- highlights ---------- */
+
+export async function addHighlight(id: string, text: string, color: HighlightColorId, note = ''): Promise<Highlight | null> {
+  const quote = text.replace(/\s+/g, ' ').trim();
+  const item = await getItem(id);
+  if (!quote || !item) return null;
+  const highlight: Highlight = { id: randomUUID(), text: quote, note: note.slice(0, HIGHLIGHT_NOTE_MAX), createdAt: Date.now(), color };
+  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [{ op: 'add', highlight }]) });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [{ op: 'add', highlight }] } });
+  kick();
+  return highlight;
+}
+
+export async function updateHighlight(id: string, highlightId: string, change: { color?: HighlightColorId; note?: string }) {
+  const item = await getItem(id);
+  if (!item) return;
+  const op = { op: 'update' as const, id: highlightId, ...change };
+  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [op]) });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [op] } });
+  kick();
+}
+
+export async function removeHighlight(id: string, highlightId: string) {
+  const item = await getItem(id);
+  if (!item) return;
+  const op = { op: 'remove' as const, id: highlightId };
+  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [op]) });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [op] } });
+  kick();
+}
+
+/** Undo a removal: put the highlight back with its original id, note and date. */
+export async function restoreHighlight(id: string, highlight: Highlight) {
+  const item = await getItem(id);
+  if (!item) return;
+  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [{ op: 'add', highlight }]) });
+  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [{ op: 'add', highlight }] } });
+  kick();
+}
+
+/* ---------- folders ---------- */
+
+export async function addFolder(name: string): Promise<string | null> {
+  const clean = name.trim().slice(0, 60);
+  if (!clean) return null;
+  const folder = { id: randomUUID(), name: clean };
+  await upsertFolderLocal(folder);
+  await enqueue({ kind: 'folder.add', ...folder });
+  kick();
+  return folder.id;
+}
+
+export async function renameFolder(id: string, name: string) {
+  const clean = name.trim().slice(0, 60);
+  if (!clean) return;
+  await upsertFolderLocal({ id, name: clean });
+  await enqueue({ kind: 'folder.rename', id, name: clean });
+  kick();
+}
+
+export async function removeFolder(id: string) {
+  await deleteFolderLocal(id);
+  await enqueue({ kind: 'folder.remove', id });
+  kick();
+}
+
+/** Fetch the article body for a link-only save and store it. Returns an error message, or null on success. */
+export async function fetchBody(id: string): Promise<string | null> {
+  const item = await getItem(id);
+  if (!item) return 'This article was deleted.';
+  try {
+    const res = await articlesApi.extract(item.url);
+    if (!res.ok) return res.error;
+    const a = res.article;
+    await upsertItems([
+      {
+        ...item,
+        title: a.title || item.title,
+        author: a.author || item.author,
+        siteName: a.siteName || item.siteName,
+        excerpt: a.excerpt,
+        contentHtml: a.contentHtml,
+        wordCount: a.wordCount,
+        readingMinutes: a.readingMinutes,
+        heroImage: a.heroImage,
+        published: a.published,
+        canonicalUrl: a.canonicalUrl || item.canonicalUrl,
+        pending: false,
+      },
+    ]);
+    await enqueue({ kind: 'item.upsert', itemId: id });
+    kick();
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : 'Could not fetch this article.';
+  }
+}

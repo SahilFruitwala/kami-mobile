@@ -121,6 +121,19 @@ export function Empty({ icon, title, hint }: { icon: IconName; title: string; hi
   );
 }
 
+/** A slim one-line status strip (sync state, offline, etc.). */
+export function Notice({ icon, text }: { icon: IconName; text: string }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.notice}>
+      <Ionicons name={icon} size={14} color={theme.textSecondary} />
+      <ThemedText type="caption" themeColor="textSecondary">
+        {text}
+      </ThemedText>
+    </View>
+  );
+}
+
 export function Button({
   label,
   onPress,
@@ -249,6 +262,7 @@ export function timeAgo(ts: number) {
 }
 
 const styles = StyleSheet.create({
+  notice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   flex: { flex: 1 },
   page: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
   header: {

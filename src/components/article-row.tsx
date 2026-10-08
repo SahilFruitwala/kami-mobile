@@ -3,23 +3,21 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { Article } from '@/lib/types';
+import type { ItemSummary } from '@/lib/db/items';
 import { ThemedText } from './themed-text';
 import { timeAgo } from './ui';
 
-export function readMinutes(a: Article) {
-  const words = a.blocks.join(' ').split(/\s+/).length;
-  return Math.max(1, Math.round(words / 220));
-}
-
 export function ArticleRow({
   article,
+  progress = 0,
   selected,
   selecting,
   onPress,
   onLongPress,
 }: {
-  article: Article;
+  article: ItemSummary;
+  /** Reading position 0..1, if any. */
+  progress?: number;
   selected: boolean;
   selecting: boolean;
   onPress: () => void;
@@ -47,17 +45,17 @@ export function ArticleRow({
           {article.title}
         </ThemedText>
         <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
-          {article.site} · {readMinutes(article)} min · {timeAgo(article.savedAt)}
+          {article.siteName} · {Math.max(1, article.readingMinutes)} min · {timeAgo(article.savedAt)}
           {article.pending ? ' · queued' : ''}
           {article.tags.length ? ` · ${article.tags.map((t) => `#${t}`).join(' ')}` : ''}
         </ThemedText>
-        {article.progress > 0 && article.progress < 1 ? (
+        {progress > 0 && progress < 1 ? (
           <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-            <View style={[styles.fill, { backgroundColor: theme.accent, width: `${article.progress * 100}%` }]} />
+            <View style={[styles.fill, { backgroundColor: theme.accent, width: `${progress * 100}%` }]} />
           </View>
         ) : null}
       </View>
-      {article.favorite ? <Ionicons name="heart" size={16} color={theme.accent} /> : null}
+      {article.favorited ? <Ionicons name="heart" size={16} color={theme.accent} /> : null}
     </Pressable>
   );
 }

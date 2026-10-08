@@ -1,0 +1,279 @@
+import type { Folder, Highlight, LibraryItem } from '@/lib/api/types';
+
+import { getDb, notifyDbChange } from './index';
+
+type Row = {
+  id: string;
+  url: string;
+  canonical_url: string;
+  title: string;
+  author: string;
+  site_name: string;
+  source: 'blog' | 'x';
+  word_count: number;
+  reading_minutes: number;
+  excerpt: string;
+  content_html: string;
+  hero_image: string | null;
+  published: string | null;
+  saved_at: number;
+  archived: number;
+  favorited: number;
+  folder_id: string | null;
+  note: string;
+  tags_json: string;
+  highlights_json: string;
+  pending: number;
+};
+
+/** A list row: everything except the (large) article body. */
+export type ItemSummary = Omit<LibraryItem, 'contentHtml'> & { pending: boolean };
+export type LocalItem = LibraryItem & { pending: boolean };
+
+const SUMMARY_COLUMNS =
+  'id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending';
+
+function parseJson<T>(raw: string, fallback: T): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toSummary(r: Omit<Row, 'content_html'>): ItemSummary {
+  return {
+    id: r.id,
+    url: r.url,
+    canonicalUrl: r.canonical_url,
+    title: r.title,
+    author: r.author,
+    siteName: r.site_name,
+    source: r.source,
+    wordCount: r.word_count,
+    readingMinutes: r.reading_minutes,
+    excerpt: r.excerpt,
+    heroImage: r.hero_image,
+    published: r.published,
+    savedAt: r.saved_at,
+    archived: !!r.archived,
+    favorited: !!r.favorited,
+    folderId: r.folder_id,
+    note: r.note,
+    tags: parseJson<string[]>(r.tags_json, []),
+    highlights: parseJson<Highlight[]>(r.highlights_json, []),
+    pending: !!r.pending,
+  };
+}
+
+export type ItemFilter = {
+  view: 'inbox' | 'archive' | 'favorites';
+  folderId?: string | null;
+  tag?: string;
+  query?: string;
+};
+
+export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
+  const db = await getDb();
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (filter.view === 'inbox') where.push('archived = 0');
+  else if (filter.view === 'archive') where.push('archived = 1');
+  else where.push('favorited = 1');
+  if (filter.folderId) {
+    where.push('folder_id = ?');
+    args.push(filter.folderId);
+  }
+  if (filter.tag) {
+    // Tags are stored as a JSON array of strings; match the exact quoted tag, case-insensitively.
+    where.push('lower(tags_json) LIKE ?');
+    args.push(`%${JSON.stringify(filter.tag.toLowerCase())}%`);
+  }
+  const q = filter.query?.trim().toLowerCase();
+  if (q) {
+    where.push("(lower(title) LIKE ? OR lower(site_name) LIKE ? OR lower(author) LIKE ? OR lower(excerpt) LIKE ? OR lower(tags_json) LIKE ?)");
+    const like = `%${q.replace(/[%_]/g, '')}%`;
+    args.push(like, like, like, like, like);
+  }
+  const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
+    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE ${where.join(' AND ')} ORDER BY saved_at DESC, id DESC`,
+    args,
+  );
+  return rows.map(toSummary);
+}
+
+export async function getItem(id: string): Promise<LocalItem | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<Row>('SELECT * FROM items WHERE id = ?', id);
+  return r ? { ...toSummary(r), contentHtml: r.content_html } : null;
+}
+
+export async function countItems(): Promise<number> {
+  const db = await getDb();
+  return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM items'))?.n ?? 0;
+}
+
+const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    url = excluded.url, canonical_url = excluded.canonical_url, title = excluded.title, author = excluded.author,
+    site_name = excluded.site_name, source = excluded.source, word_count = excluded.word_count,
+    reading_minutes = excluded.reading_minutes, excerpt = excluded.excerpt, content_html = excluded.content_html,
+    hero_image = excluded.hero_image, published = excluded.published, saved_at = excluded.saved_at,
+    archived = excluded.archived, favorited = excluded.favorited, folder_id = excluded.folder_id, note = excluded.note,
+    tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending`;
+
+export async function upsertItems(items: (LibraryItem & { pending?: boolean })[], opts: { silent?: boolean } = {}) {
+  if (!items.length) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    const stmt = await db.prepareAsync(UPSERT);
+    try {
+      for (const i of items) {
+        await stmt.executeAsync([
+          i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
+          i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
+          i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
+        ]);
+      }
+    } finally {
+      await stmt.finalizeAsync();
+    }
+  });
+  if (!opts.silent) notifyDbChange();
+}
+
+/** Apply a partial local edit (scalar fields + tags/highlights arrays). */
+export async function patchItemLocal(
+  id: string,
+  patch: Partial<Pick<LibraryItem, 'archived' | 'favorited' | 'note' | 'folderId' | 'tags' | 'highlights' | 'title'>>,
+) {
+  const sets: string[] = [];
+  const args: (string | number | null)[] = [];
+  if (patch.archived !== undefined) {
+    sets.push('archived = ?');
+    args.push(patch.archived ? 1 : 0);
+  }
+  if (patch.favorited !== undefined) {
+    sets.push('favorited = ?');
+    args.push(patch.favorited ? 1 : 0);
+  }
+  if (patch.note !== undefined) {
+    sets.push('note = ?');
+    args.push(patch.note);
+  }
+  if (patch.folderId !== undefined) {
+    sets.push('folder_id = ?');
+    args.push(patch.folderId);
+  }
+  if (patch.title !== undefined) {
+    sets.push('title = ?');
+    args.push(patch.title);
+  }
+  if (patch.tags !== undefined) {
+    sets.push('tags_json = ?');
+    args.push(JSON.stringify(patch.tags));
+  }
+  if (patch.highlights !== undefined) {
+    sets.push('highlights_json = ?');
+    args.push(JSON.stringify(patch.highlights));
+  }
+  if (!sets.length) return;
+  const db = await getDb();
+  await db.runAsync(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, [...args, id]);
+  notifyDbChange();
+}
+
+export async function deleteItemsLocal(ids: string[]) {
+  if (!ids.length) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const id of ids) {
+      await db.runAsync('DELETE FROM items WHERE id = ?', id);
+      await db.runAsync('DELETE FROM progress WHERE item_id = ?', id);
+    }
+  });
+  notifyDbChange();
+}
+
+/** The server may answer an upsert with a different id (URL dedup). */
+export async function remapItemId(oldId: string, newId: string) {
+  if (oldId === newId) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM items WHERE id = ?', newId);
+    await db.runAsync('UPDATE items SET id = ? WHERE id = ?', newId, oldId);
+    await db.runAsync('UPDATE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
+    await db.runAsync('UPDATE outbox SET item_id = ? WHERE item_id = ?', newId, oldId);
+  });
+  notifyDbChange();
+}
+
+export async function findItemIdByUrl(url: string): Promise<string | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ id: string }>('SELECT id FROM items WHERE url = ? OR canonical_url = ? LIMIT 1', url, url);
+  return r?.id ?? null;
+}
+
+/* ---------- folders ---------- */
+
+export async function listFolders(): Promise<Folder[]> {
+  const db = await getDb();
+  return db.getAllAsync<Folder>('SELECT id, name FROM folders ORDER BY lower(name)');
+}
+
+export async function replaceFolders(folders: Folder[]) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM folders');
+    for (const f of folders) await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?)', f.id, f.name);
+  });
+  notifyDbChange();
+}
+
+export async function upsertFolderLocal(f: Folder) {
+  const db = await getDb();
+  await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name', f.id, f.name);
+  notifyDbChange();
+}
+
+export async function deleteFolderLocal(id: string) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM folders WHERE id = ?', id);
+    await db.runAsync('UPDATE items SET folder_id = NULL WHERE folder_id = ?', id);
+  });
+  notifyDbChange();
+}
+
+/* ---------- reading progress (local only, like the web) ---------- */
+
+export async function getProgress(itemId: string): Promise<number> {
+  const db = await getDb();
+  return (await db.getFirstAsync<{ value: number }>('SELECT value FROM progress WHERE item_id = ?', itemId))?.value ?? 0;
+}
+
+export async function setProgress(itemId: string, value: number) {
+  const db = await getDb();
+  await db.runAsync(
+    'INSERT INTO progress (item_id, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(item_id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+    itemId,
+    Math.max(0, Math.min(1, value)),
+    Date.now(),
+  );
+}
+
+/* ---------- vault ---------- */
+
+export type VaultHighlight = Highlight & { itemId: string; itemTitle: string };
+
+/** Every highlight across the library, newest first. */
+export async function listAllHighlights(): Promise<VaultHighlight[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string; title: string; highlights_json: string }>(
+    "SELECT id, title, highlights_json FROM items WHERE highlights_json != '[]'",
+  );
+  return rows
+    .flatMap((r) => parseJson<Highlight[]>(r.highlights_json, []).map((h) => ({ ...h, itemId: r.id, itemTitle: r.title })))
+    .sort((a, b) => b.createdAt - a.createdAt);
+}

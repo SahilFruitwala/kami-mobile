@@ -1,40 +1,3 @@
-import type { HighlightColor } from '@/constants/theme';
-
-export type ArticleStatus = 'inbox' | 'archive';
-
-export type Article = {
-  id: string;
-  url: string;
-  title: string;
-  site: string;
-  author?: string;
-  /** Paragraph blocks. A block starting with "# " is a heading. */
-  blocks: string[];
-  status: ArticleStatus;
-  favorite: boolean;
-  tags: string[];
-  folder?: string;
-  note?: string;
-  /** 0..1 */
-  progress: number;
-  savedAt: number;
-  /** Link saved while offline/unextracted. */
-  pending?: boolean;
-};
-
-export type Highlight = {
-  id: string;
-  articleId: string;
-  block: number;
-  /** Character range within the block's text (heading marker excluded). Absent = whole block. */
-  start?: number;
-  end?: number;
-  text: string;
-  color: HighlightColor;
-  note?: string;
-  createdAt: number;
-};
-
 export type FeedEntry = {
   id: string;
   feedId: string;
@@ -82,8 +45,6 @@ export type ShelfItem = {
 };
 
 export type Db = {
-  articles: Article[];
-  highlights: Highlight[];
   feeds: Feed[];
   entries: FeedEntry[];
   shelves: ShelfItem[];
