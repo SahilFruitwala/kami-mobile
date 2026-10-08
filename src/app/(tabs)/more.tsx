@@ -4,7 +4,7 @@ import { GroupedList, LinkRow, Section } from '@/components/grouped-list';
 import { Screen } from '@/components/ui';
 import { useFailedWrites, usePendingWrites } from '@/hooks/use-library';
 
-/** Everything that isn't one of the four main tabs. Trips and Extracts join this list when they are built. */
+/** Everything that isn't one of the four main tabs. */
 export default function MoreScreen() {
   const { data: failed } = useFailedWrites();
   const { data: pending } = usePendingWrites();
@@ -13,6 +13,10 @@ export default function MoreScreen() {
   return (
     <Screen title="More">
       <GroupedList>
+        <Section>
+          <LinkRow title="Trips" detail="Plan with a board and an agent" onPress={() => router.push('/trips')} />
+          <LinkRow title="Extracts" detail="Ask a page a question, keep the answers" onPress={() => router.push('/extracts')} />
+        </Section>
         <Section>
           <LinkRow
             title="Sync issues"

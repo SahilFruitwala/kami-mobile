@@ -76,6 +76,11 @@ function RootNavigator() {
         <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
         <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
         <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
+        <Stack.Screen name="trips/index" options={{ ...pushed, title: 'Trips' }} />
+        <Stack.Screen name="trips/[id]/index" options={{ ...pushed, title: 'Trip' }} />
+        <Stack.Screen name="trips/[id]/chat" options={{ ...pushed, title: 'Trip agent' }} />
+        <Stack.Screen name="extracts/index" options={{ ...pushed, title: 'Extracts' }} />
+        <Stack.Screen name="extracts/[id]" options={{ ...pushed, title: 'Extract' }} />
       </Stack.Protected>
     </Stack>
   );
