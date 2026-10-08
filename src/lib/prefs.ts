@@ -3,16 +3,27 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { PaperTone } from '@/constants/theme';
+import type { HighlightColorId } from '@/lib/api/types';
 
 import { storage } from './storage';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 
+/** Reader typefaces (system font stacks — nothing to download). */
+export const READER_FONTS = {
+  serif: { label: 'Serif', css: "'Iowan Old Style', 'Charter', 'Source Serif Pro', Georgia, 'Noto Serif', serif" },
+  book: { label: 'Book', css: "'Palatino', 'Palatino Linotype', 'Book Antiqua', 'Noto Serif', serif" },
+  sans: { label: 'Sans', css: "-apple-system, system-ui, 'Segoe UI', Roboto, 'Noto Sans', sans-serif" },
+  mono: { label: 'Mono', css: "ui-monospace, 'SF Mono', Menlo, 'Roboto Mono', monospace" },
+} as const;
+export type ReaderFont = keyof typeof READER_FONTS;
+export const READER_FONT_IDS = Object.keys(READER_FONTS) as ReaderFont[];
+
 /** Device-local UI preferences (never synced). */
 export type Prefs = {
   theme: ThemePref;
   paper: PaperTone;
-  serif: boolean;
+  font: ReaderFont;
   fontSize: number;
   lineHeight: number;
   /** Reopen an article at the saved scroll position. */
@@ -21,6 +32,10 @@ export type Prefs = {
   ttsRate: number;
   /** Offer the link on the clipboard when saving. */
   detectClipboard: boolean;
+  /** Ink pre-selected in the highlight panel. */
+  ink: HighlightColorId;
+  /** The welcome pages have been seen on this device. */
+  onboarded: boolean;
 };
 
 export const FONT_SIZE = { min: 14, max: 30 } as const;
@@ -29,12 +44,14 @@ export const TTS_RATE = { min: 0.5, max: 2 } as const;
 const defaults: Prefs = {
   theme: 'system',
   paper: 'paper',
-  serif: true,
+  font: 'serif',
   fontSize: 18,
   lineHeight: 1.6,
   resume: true,
   ttsRate: 1,
   detectClipboard: true,
+  ink: 'vermilion',
+  onboarded: false,
 };
 
 function applyTheme(pref: ThemePref) {
@@ -62,7 +79,13 @@ export const usePrefs = create<State>()(
       storage: createJSONStorage(() => storage),
       partialize: ({ prefs }) => ({ prefs }),
       // New fields get their defaults when an older blob is loaded.
-      merge: (persisted, current) => ({ ...current, prefs: { ...defaults, ...(persisted as Partial<State>)?.prefs } }),
+      merge: (persisted, current) => {
+        const saved = (persisted as { prefs?: Partial<Prefs> & { serif?: boolean } } | undefined)?.prefs ?? {};
+        const { serif, ...rest } = saved;
+        // v1 stored a serif on/off switch; anyone upgrading has already been through onboarding.
+        const legacy: Partial<Prefs> = serif === undefined ? {} : { font: serif ? 'serif' : 'sans', onboarded: true };
+        return { ...current, prefs: { ...defaults, ...legacy, ...rest } };
+      },
       onRehydrateStorage: () => (state) => {
         if (state) applyTheme(state.prefs.theme);
       },

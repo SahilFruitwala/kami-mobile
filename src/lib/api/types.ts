@@ -115,13 +115,48 @@ export type ShelfCard = {
   progressPercent: number | null;
 };
 
-/** Raw DB row after JSON round-trip; fields vary per type (see web `ShelfDetail`). */
-export type ShelfDetail = {
-  type: ShelfTab;
-  item: Record<string, unknown> & { id: string; title: string; status: ItemStatus };
-  genres?: string[];
-  episodesTicked?: number;
+/** Columns every shelf row has (web `shelfBase()`, dates as ISO strings). */
+type ShelfRowBase = {
+  id: string;
+  listId: string;
+  title: string;
+  normalizedTitle: string | null;
+  notes: string | null;
+  link: string | null;
+  imageUrl: string | null;
+  status: ItemStatus;
+  groupName: string | null;
+  extraMetadata: Record<string, string>;
+  addedBy: string;
+  createdAt: string;
+  completedAt: string | null;
 };
+
+export type MovieRow = ShelfRowBase & { releaseYear: number | null; overview: string | null; tmdbId: number | null };
+export type ShowRow = ShelfRowBase & {
+  releaseYear: number | null;
+  overview: string | null;
+  tmdbId: number | null;
+  episodesWatched: number;
+  lastEpisode: string | null;
+  totalEpisodes: number | null;
+};
+export type BookRow = ShelfRowBase & {
+  author: string | null;
+  publishYear: number | null;
+  overview: string | null;
+  currentPage: number | null;
+  pageCount: number | null;
+  progressPercent: number;
+};
+export type WishlistRow = ShelfRowBase & { price: string | null; description: string | null; source: string | null };
+
+/** `GET /api/shelves/:type/:id` (web `ShelfDetail`). */
+export type ShelfDetail =
+  | { type: 'movie'; item: MovieRow; genres: string[] }
+  | { type: 'tv'; item: ShowRow; genres: string[]; episodesTicked: number }
+  | { type: 'book'; item: BookRow; genres: string[] }
+  | { type: 'wishlist'; item: WishlistRow };
 
 export type ShelfDuplicate = { id: string; title: string; status: string };
 

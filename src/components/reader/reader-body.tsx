@@ -1,0 +1,326 @@
+'use dom';
+
+import { IS_DOM, type DOMProps } from 'expo/dom';
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
+
+import { paintHighlights, prepareArticle, selectionQuote, type PaintableHighlight } from '@/lib/reader-html';
+
+/** Colours and type for the page — the native side derives these from the paper tone and prefs. */
+export type ReaderLook = {
+  bg: string;
+  text: string;
+  muted: string;
+  accent: string;
+  border: string;
+  element: string;
+  font: string;
+  fontSize: number;
+  lineHeight: number;
+};
+
+export type EndAction = 'archive' | 'favorite' | 'details' | 'original';
+
+type Props = {
+  dom?: DOMProps;
+  html: string;
+  articleUrl: string;
+  apiOrigin: string;
+  title: string;
+  byline: string;
+  highlights: PaintableHighlight[];
+  /** Highlight being edited (outlined). */
+  activeId: string | null;
+  inks: Record<string, string>;
+  look: ReaderLook;
+  initialProgress: number;
+  /** Height of the native panel covering the bottom of the page. */
+  bottomInset: number;
+  /** Bump to drop the current text selection (after it was inked or the panel was closed). */
+  clearSelection: number;
+  /** Block being read aloud. */
+  speaking: number | null;
+  archived: boolean;
+  favorited: boolean;
+  onSelection: (quote: string | null) => Promise<void>;
+  onHighlightPress: (id: string) => Promise<void>;
+  onTap: () => Promise<void>;
+  onOpenLink: (href: string) => Promise<void>;
+  onProgress: (progress: number, block: number) => Promise<void>;
+  onBlocks: (blocks: string[]) => Promise<void>;
+  onEndAction: (action: EndAction) => Promise<void>;
+  resolveImage: (src: string) => Promise<string | null>;
+};
+
+/** Proxy images already fetched by the native side, keyed by URL (survives re-renders). */
+const imageCache = new Map<string, string>();
+
+/**
+ * The article page. Rendered as a DOM component so readers get the platform's own text selection:
+ * long-press a word, drag the handles, pick an ink in the native panel.
+ */
+export default function ReaderBody(props: Props) {
+  const { html, articleUrl, apiOrigin, highlights, activeId, look, inks, bottomInset, speaking } = props;
+  const scroller = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const lastQuote = useRef<string | null>(null);
+  const restored = useRef(false);
+  // Native actions change identity on every render; read them through a ref.
+  const actions = useRef(props);
+  useEffect(() => {
+    actions.current = props;
+  });
+
+  const prepared = useMemo(() => prepareArticle(html, articleUrl, apiOrigin), [html, articleUrl, apiOrigin]);
+  // A stable object: React 19 rewrites innerHTML whenever this prop's identity changes.
+  const inner = useMemo(() => ({ __html: prepared.html }), [prepared]);
+  const paintKey = JSON.stringify(highlights.map((h) => [h.id, h.text, h.color]));
+
+  useEffect(() => {
+    void actions.current.onBlocks(prepared.blocks);
+  }, [prepared]);
+
+  // Paint highlights in place so images and scroll position are untouched.
+  useLayoutEffect(() => {
+    if (!body.current) return;
+    paintHighlights(body.current, JSON.parse(paintKey).map(([id, text, color]: string[]) => ({ id, text, color })));
+  }, [paintKey, prepared]);
+
+  useLayoutEffect(() => {
+    body.current?.querySelectorAll('mark.active').forEach((m) => m.classList.remove('active'));
+    if (activeId) body.current?.querySelectorAll(`mark[data-hid="${CSS.escape(activeId)}"]`).forEach((m) => m.classList.add('active'));
+  }, [activeId, paintKey, prepared]);
+
+  // Proxy images need the session token: the native side downloads them for us.
+  useEffect(() => {
+    let alive = true;
+    body.current?.querySelectorAll<HTMLImageElement>('img[data-kami-src]').forEach((img) => {
+      const src = img.dataset.kamiSrc!;
+      const hit = imageCache.get(src);
+      if (hit) return void (img.src = hit);
+      void actions.current.resolveImage(src).then((data) => {
+        if (!data) return img.remove();
+        imageCache.set(src, data);
+        if (alive) img.src = data;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [prepared]);
+
+  // Resume where the reader left off (once, after the first layout).
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || restored.current) return;
+    restored.current = true;
+    const p = props.initialProgress;
+    if (p > 0 && p < 1) requestAnimationFrame(() => (el.scrollTop = p * (el.scrollHeight - el.clientHeight)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prepared]);
+
+  // Reading progress and the first visible block (where read-aloud starts).
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const report = () => {
+      timer = null;
+      const max = el.scrollHeight - el.clientHeight;
+      const p = max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 1;
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 72)?.closest('[data-b]');
+      void actions.current.onProgress(p, hit ? Number(hit.getAttribute('data-b')) : 0);
+    };
+    const onScroll = () => {
+      timer ??= setTimeout(report, 250);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  // Report the selection once the handles settle.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const report = () => {
+      const sel = document.getSelection();
+      let quote: string | null = null;
+      if (sel && !sel.isCollapsed && sel.rangeCount) {
+        const range = sel.getRangeAt(0);
+        if (body.current?.contains(range.commonAncestorContainer)) quote = selectionQuote(range);
+      }
+      if (quote !== null && quote.length < 2) quote = null;
+      if (quote === lastQuote.current) return;
+      lastQuote.current = quote;
+      void actions.current.onSelection(quote);
+    };
+    const onChange = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(report, 200);
+    };
+    document.addEventListener('selectionchange', onChange);
+    return () => {
+      document.removeEventListener('selectionchange', onChange);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!props.clearSelection) return;
+    lastQuote.current = null;
+    document.getSelection()?.removeAllRanges();
+  }, [props.clearSelection]);
+
+  // Keep the selection / highlight being edited above the native panel.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !bottomInset) return;
+    const sel = document.getSelection();
+    const target =
+      (activeId && body.current?.querySelector(`mark[data-hid="${CSS.escape(activeId)}"]`)?.getBoundingClientRect()) ||
+      (sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null);
+    if (!target) return;
+    const bottom = target.bottom - el.getBoundingClientRect().top;
+    const visibleBottom = el.clientHeight - bottomInset - 16;
+    if (bottom > visibleBottom) el.scrollBy({ top: bottom - visibleBottom, behavior: 'smooth' });
+  }, [bottomInset, activeId]);
+
+  // Read-aloud: mark the current block and keep it in view.
+  useEffect(() => {
+    body.current?.querySelectorAll('.speaking').forEach((n) => n.classList.remove('speaking'));
+    if (speaking == null) return;
+    const node = body.current?.querySelector(`[data-b="${speaking}"]`);
+    if (!node) return;
+    node.classList.add('speaking');
+    const el = scroller.current;
+    if (!el) return;
+    const r = node.getBoundingClientRect();
+    const top = el.getBoundingClientRect().top;
+    if (r.top - top < 48 || r.bottom - top > el.clientHeight - 48) node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [speaking, prepared]);
+
+  const onClick = (e: MouseEvent) => {
+    const target = e.target as Element;
+    const link = target.closest('a[href]');
+    if (link) {
+      e.preventDefault();
+      void actions.current.onOpenLink(link.getAttribute('href')!);
+      return;
+    }
+    // A tap that only collapsed a selection shouldn't also open things.
+    const sel = document.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    const mark = target.closest('mark[data-hid]');
+    if (mark) void actions.current.onHighlightPress(mark.getAttribute('data-hid')!);
+    else void actions.current.onTap();
+  };
+
+  const vars = {
+    '--bg': look.bg,
+    '--text': look.text,
+    '--muted': look.muted,
+    '--accent': look.accent,
+    '--border': look.border,
+    '--element': look.element,
+    '--font': look.font,
+    '--size': `${look.fontSize}px`,
+    '--lh': String(look.lineHeight),
+    ...Object.fromEntries(Object.entries(inks).map(([k, v]) => [`--ink-${k}`, v])),
+  } as CSSProperties;
+
+  const hasText = prepared.blocks.length > 0;
+
+  return (
+    <div ref={scroller} className="kami-scroller" style={vars} onClick={onClick}>
+      <style>{css(IS_DOM)}</style>
+      <article className="kami-page" style={{ paddingBottom: bottomInset + 64 }}>
+        <p className="kami-byline">
+          <a href={articleUrl}>{props.byline}</a>
+        </p>
+        <h1 className="kami-title">{props.title}</h1>
+        {hasText ? (
+          <div ref={body} className="kami-body" dangerouslySetInnerHTML={inner} />
+        ) : (
+          <p className="kami-muted">There is no readable text in this article.</p>
+        )}
+        <footer className="kami-end">
+          <span className="kami-rule" />
+          <div className="kami-end-actions">
+            <EndButton label={props.archived ? 'Move to inbox' : 'Archive'} onPress={() => actions.current.onEndAction('archive')} />
+            <EndButton label={props.favorited ? 'Unfavorite' : 'Favorite'} onPress={() => actions.current.onEndAction('favorite')} />
+            <EndButton label="Tags & notes" onPress={() => actions.current.onEndAction('details')} />
+            <EndButton label="Open original" onPress={() => actions.current.onEndAction('original')} />
+          </div>
+        </footer>
+      </article>
+    </div>
+  );
+}
+
+function EndButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      className="kami-end-button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPress();
+      }}>
+      {label}
+    </button>
+  );
+}
+
+const css = (standalone: boolean) => `
+${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; -webkit-text-size-adjust: 100%; }' : ''}
+.kami-scroller {
+  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
+  background: var(--bg); color: var(--text);
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+.kami-page { max-width: 680px; margin: 0 auto; padding: 8px 24px 0; box-sizing: border-box; }
+.kami-byline { margin: 8px 0 4px; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--muted); }
+.kami-byline a { color: inherit; text-decoration: none; }
+.kami-title {
+  margin: 0 0 24px; font-family: var(--font); font-weight: 700;
+  font-size: calc(var(--size) + 12px); line-height: 1.2; letter-spacing: -0.01em;
+}
+.kami-muted { color: var(--muted); font-family: var(--font); font-size: var(--size); }
+.kami-body {
+  font-family: var(--font); font-size: var(--size); line-height: var(--lh);
+  overflow-wrap: break-word; word-break: break-word; hyphens: auto;
+  -webkit-user-select: text; user-select: text;
+}
+.kami-body p, .kami-body ul, .kami-body ol, .kami-body figure, .kami-body pre, .kami-body blockquote, .kami-body table { margin: 0 0 1em; }
+.kami-body h1, .kami-body h2, .kami-body h3, .kami-body h4, .kami-body h5, .kami-body h6 { line-height: 1.3; margin: 1.4em 0 0.5em; }
+.kami-body h1 { font-size: 1.4em; } .kami-body h2 { font-size: 1.25em; } .kami-body h3 { font-size: 1.1em; } .kami-body h4, .kami-body h5, .kami-body h6 { font-size: 1em; }
+.kami-body ul, .kami-body ol { padding-left: 1.4em; }
+.kami-body li { margin: 0.3em 0; }
+.kami-body blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid var(--border); font-style: italic; }
+.kami-body a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; -webkit-touch-callout: none; }
+.kami-body img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; border-radius: 8px; -webkit-touch-callout: none; }
+.kami-body img:not([src]) { min-height: 120px; width: 100%; background: var(--element); }
+.kami-body figcaption { font-size: 0.8em; color: var(--muted); text-align: center; }
+.kami-body pre, .kami-body code { font-family: ui-monospace, Menlo, monospace; font-size: 0.85em; }
+.kami-body pre { background: var(--element); padding: 12px; border-radius: 8px; overflow-x: auto; white-space: pre; }
+.kami-body table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 0.9em; }
+.kami-body td, .kami-body th { border: 1px solid var(--border); padding: 4px 8px; }
+.kami-body hr { border: 0; height: 1px; background: var(--border); margin: 2em 0; }
+.kami-body mark { color: inherit; border-radius: 3px; padding: 0.05em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.kami-body mark[data-color="vermilion"] { background: var(--ink-vermilion); }
+.kami-body mark[data-color="bamboo"] { background: var(--ink-bamboo); }
+.kami-body mark[data-color="sumi"] { background: var(--ink-sumi); }
+.kami-body mark.active { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.kami-body .speaking { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
+.kami-end { margin-top: 40px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.kami-rule { width: 48px; height: 1px; background: var(--border); }
+.kami-end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.kami-end-button {
+  appearance: none; border: 1px solid var(--border); background: var(--element); color: var(--text);
+  font: 600 14px/1 -apple-system, system-ui, sans-serif; padding: 12px 16px; border-radius: 12px; min-height: 44px;
+}
+.kami-end-button:active { opacity: 0.6; }
+`;

@@ -2,7 +2,8 @@ import { Picker, Slider, Switch } from '@expo/ui';
 
 import { ControlRow, GroupedList, InfoRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { PAPER_TONES, paperLabel } from '@/constants/theme';
-import { FONT_SIZE, TTS_RATE, usePrefs } from '@/lib/prefs';
+import { FONT_SIZE, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
+import { HighlightSwatches, type HighlightColor } from '@/constants/theme';
 
 const LINE_HEIGHTS = [
   { value: 1.4, label: 'Tight' },
@@ -26,9 +27,10 @@ export default function ReaderSettingsScreen() {
           </Picker>
         </ControlRow>
         <ControlRow title="Font">
-          <Picker selectedValue={prefs.serif ? 'serif' : 'sans'} onValueChange={(f) => setPrefs({ serif: f === 'serif' })}>
-            <Picker.Item label="Serif" value="serif" />
-            <Picker.Item label="Sans" value="sans" />
+          <Picker selectedValue={prefs.font} onValueChange={(font) => setPrefs({ font })}>
+            {READER_FONT_IDS.map((f) => (
+              <Picker.Item key={f} label={READER_FONTS[f].label} value={f} />
+            ))}
           </Picker>
         </ControlRow>
         <ControlRow title="Line spacing">
@@ -49,6 +51,19 @@ export default function ReaderSettingsScreen() {
           step={1}
           onValueChange={(v) => setPrefs({ fontSize: Math.round(v) })}
         />
+      </Section>
+
+      <Section title="Highlights">
+        <ControlRow title="Default ink">
+          <Picker selectedValue={prefs.ink} onValueChange={(ink) => setPrefs({ ink })}>
+            {(Object.keys(HighlightSwatches) as HighlightColor[]).map((c) => (
+              <Picker.Item key={c} label={c[0].toUpperCase() + c.slice(1)} value={c} />
+            ))}
+          </Picker>
+        </ControlRow>
+        <SectionFooter>
+          <NoteText>Long-press a word and drag the handles to select a passage, then pick an ink. The default ink is outlined first.</NoteText>
+        </SectionFooter>
       </Section>
 
       <Section title="Position">

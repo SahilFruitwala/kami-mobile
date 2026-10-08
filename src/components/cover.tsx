@@ -3,11 +3,10 @@ import { StyleSheet, View } from 'react-native';
 
 import { Fonts } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { ShelfItem } from '@/lib/types';
 import { ThemedText } from './themed-text';
 
 /** 2:3 poster / book cover; falls back to the title's first letter on paper. */
-export function Cover({ item, width, dimmed }: { item: Pick<ShelfItem, 'title' | 'imageUrl'>; width: number; dimmed?: boolean }) {
+export function Cover({ item, width, dimmed }: { item: { title: string; imageUrl: string | null }; width: number; dimmed?: boolean }) {
   const theme = useTheme();
   const height = width * 1.5;
   return (

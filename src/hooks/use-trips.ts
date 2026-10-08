@@ -1,0 +1,77 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert } from 'react-native';
+
+import {
+  tripsApi,
+  type NewTripInput,
+  type Trip,
+  type TripHotelInput,
+  type TripHotelPatch,
+  type TripItemInput,
+  type TripItemPatch,
+  type TripPatch,
+} from '@/lib/api/trips';
+import { serverReady } from '@/lib/server-ready';
+
+export const tripKeys = {
+  list: ['trips'] as const,
+  detail: (id: string) => ['trip', id] as const,
+  chat: (id: string) => ['trip-chat', id] as const,
+};
+
+const fail = (fallback: string) => (err: unknown) => Alert.alert(fallback, err instanceof Error ? err.message : undefined);
+
+export const useTripsList = () => useQuery({ queryKey: tripKeys.list, queryFn: tripsApi.list, enabled: serverReady });
+
+export const useTrip = (id: string) => useQuery({ queryKey: tripKeys.detail(id), queryFn: () => tripsApi.get(id), enabled: serverReady && !!id });
+
+export const useTripChat = (id: string) =>
+  useQuery({ queryKey: tripKeys.chat(id), queryFn: () => tripsApi.chat(id), enabled: serverReady && !!id, staleTime: Infinity });
+
+export function useCreateTrip() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewTripInput) => tripsApi.create(input),
+    onSuccess: (trip) => {
+      qc.setQueryData(tripKeys.detail(trip.id), trip);
+      void qc.invalidateQueries({ queryKey: tripKeys.list });
+    },
+    onError: fail('Could not create that trip.'),
+  });
+}
+
+/** Board writes for one trip. Each returns the whole updated trip, which replaces the cached copy. */
+export function useTripActions(tripId: string) {
+  const qc = useQueryClient();
+  const apply = (trip: Trip) => {
+    qc.setQueryData(tripKeys.detail(trip.id), trip);
+    void qc.invalidateQueries({ queryKey: tripKeys.list });
+  };
+
+  return {
+    update: useMutation({ mutationFn: (patch: TripPatch) => tripsApi.update(tripId, patch), onSuccess: apply, onError: fail('Could not update the trip.') }),
+    remove: useMutation({
+      mutationFn: () => tripsApi.remove(tripId),
+      onSuccess: () => {
+        qc.removeQueries({ queryKey: tripKeys.detail(tripId) });
+        void qc.invalidateQueries({ queryKey: tripKeys.list });
+      },
+      onError: fail('Could not delete the trip.'),
+    }),
+    addHotel: useMutation({ mutationFn: (input: TripHotelInput) => tripsApi.addHotel(tripId, input), onSuccess: apply, onError: fail('Could not add that hotel.') }),
+    updateHotel: useMutation({
+      mutationFn: (v: { hotelId: string; patch: TripHotelPatch }) => tripsApi.updateHotel(tripId, v.hotelId, v.patch),
+      onSuccess: apply,
+      onError: fail('Could not update that hotel.'),
+    }),
+    removeHotel: useMutation({ mutationFn: (hotelId: string) => tripsApi.removeHotel(tripId, hotelId), onSuccess: apply, onError: fail('Could not remove that hotel.') }),
+    addItem: useMutation({ mutationFn: (input: TripItemInput) => tripsApi.addItem(tripId, input), onSuccess: apply, onError: fail('Could not add that plan.') }),
+    updateItem: useMutation({
+      mutationFn: (v: { itemId: string; patch: TripItemPatch }) => tripsApi.updateItem(tripId, v.itemId, v.patch),
+      onSuccess: apply,
+      onError: fail('Could not update that plan.'),
+    }),
+    removeItem: useMutation({ mutationFn: (itemId: string) => tripsApi.removeItem(tripId, itemId), onSuccess: apply, onError: fail('Could not remove that plan.') }),
+  };
+}
+export type TripActions = ReturnType<typeof useTripActions>;

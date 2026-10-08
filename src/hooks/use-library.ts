@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Folder } from '@/lib/api/types';
 import { onDbChange } from '@/lib/db';
-import { getItem, getProgress, listFolders, listItems, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
+import { folderCounts, getItem, getProgress, listFolders, listItems, listTags, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
 import { listFailed, pendingCount, type FailedRow } from '@/lib/db/outbox';
 import { lastSyncAt } from '@/lib/sync/bootstrap';
 
@@ -43,6 +43,10 @@ export const useItems = (filter: ItemFilter) =>
 export const useItem = (id: string) => useDbQuery<LocalItem | null>(() => getItem(id), [id]);
 
 export const useFolders = () => useDbQuery<Folder[]>(listFolders, []);
+
+export const useTags = () => useDbQuery(listTags, []);
+
+export const useFolderCounts = () => useDbQuery(folderCounts, []);
 
 export const usePendingWrites = () => useDbQuery<number>(pendingCount, []);
 

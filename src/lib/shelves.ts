@@ -1,53 +1,70 @@
-import type { ShelfItem, ShelfKind, ShelfStatus } from './types';
+import type { ItemStatus, ShelfTab } from '@/lib/api/types';
 
-/** Route segment per shelf kind — same paths as the web app (`/shelves/movies/:id`, …). */
-export const SHELF_SEGMENTS = { movie: 'movies', series: 'series', book: 'books', wishlist: 'wishlist' } as const satisfies Record<
-  ShelfKind,
+/** Route segment per shelf — same paths as the web app (`/shelves/movies/:id`, …). */
+export const SHELF_SEGMENTS = { movie: 'movies', tv: 'series', book: 'books', wishlist: 'wishlist' } as const satisfies Record<
+  ShelfTab,
   string
 >;
-export type ShelfSegment = (typeof SHELF_SEGMENTS)[ShelfKind];
+export type ShelfSegment = (typeof SHELF_SEGMENTS)[ShelfTab];
 
-export function kindFromSegment(v: string | undefined): ShelfKind | null {
-  const hit = (Object.keys(SHELF_SEGMENTS) as ShelfKind[]).find((k) => SHELF_SEGMENTS[k] === v);
+export const SHELF_TABS: { tab: ShelfTab; label: string }[] = [
+  { tab: 'movie', label: 'Movies' },
+  { tab: 'tv', label: 'Series' },
+  { tab: 'book', label: 'Books' },
+  { tab: 'wishlist', label: 'Wishlist' },
+];
+
+export function tabFromSegment(v: string | undefined): ShelfTab | null {
+  const hit = (Object.keys(SHELF_SEGMENTS) as ShelfTab[]).find((k) => SHELF_SEGMENTS[k] === v || k === v);
   return hit ?? null;
 }
 
 /** Movies, series and books get a full detail page; wishlist items do not (same as web). */
-export const hasDetail = (kind: ShelfKind): kind is Exclude<ShelfKind, 'wishlist'> => kind !== 'wishlist';
+export const hasDetail = (tab: ShelfTab): tab is Exclude<ShelfTab, 'wishlist'> => tab !== 'wishlist';
 
-/** Status wording per shelf kind ("Watched" vs "Read" vs "Got it"), matching web `statusLabels`. */
-export function statusLabels(kind: ShelfKind) {
-  if (kind === 'book')
-    return { active: 'Reading', abandoned: 'Abandoned', done: 'Read', planned: 'To read', markDone: 'Mark read', markPlanned: 'Mark unread' };
-  if (kind === 'wishlist')
-    return { active: 'In progress', abandoned: 'Dropped', done: 'Got it', planned: 'Wanted', markDone: 'Mark got it', markPlanned: 'Mark wanted' };
-  return { active: 'Watching', abandoned: 'Dropped', done: 'Watched', planned: 'To watch', markDone: 'Mark watched', markPlanned: 'Mark unwatched' };
+/** Status wording per shelf ("Watched" vs "Read" vs "Got it"), matching web `statusLabels`. */
+export function statusLabels(tab: ShelfTab) {
+  if (tab === 'book')
+    return { inProgress: 'Reading', abandoned: 'Abandoned', done: 'Read', toTry: 'To read', markDone: 'Mark read', markTry: 'Mark unread' };
+  if (tab === 'wishlist')
+    return { inProgress: 'In progress', abandoned: 'Dropped', done: 'Got it', toTry: 'Wanted', markDone: 'Mark got it', markTry: 'Mark wanted' };
+  return { inProgress: 'Watching', abandoned: 'Dropped', done: 'Watched', toTry: 'To watch', markDone: 'Mark watched', markTry: 'Mark unwatched' };
+}
+export type StatusLabels = ReturnType<typeof statusLabels>;
+
+export function statusText(tab: ShelfTab, status: ItemStatus): string {
+  const l = statusLabels(tab);
+  if (status === 'done') return l.done;
+  if (status === 'in_progress') return l.inProgress;
+  if (status === 'abandoned') return l.abandoned;
+  return l.toTry;
 }
 
-export const statusText = (kind: ShelfKind, status: ShelfStatus) => statusLabels(kind)[status];
+/** Filters offered per shelf (wishlist items are never "in progress" or dropped). */
+export function statusFilters(tab: ShelfTab): ItemStatus[] {
+  return tab === 'wishlist' ? ['to_try', 'done'] : tab === 'movie' ? ['to_try', 'done'] : ['to_try', 'in_progress', 'done', 'abandoned'];
+}
 
-export const episodeKey = (season: number, episode: number) => `${season}:${episode}`;
+export function formatDate(v: string | number | null | undefined): string | null {
+  if (v == null) return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
 
-/** "S2 · E3" for the furthest watched episode, if any. */
-export function lastEpisode(item: ShelfItem): string | null {
-  let best: [number, number] | null = null;
-  for (const k of item.watched ?? []) {
-    const [s, e] = k.split(':').map(Number);
-    if (!best || s > best[0] || (s === best[0] && e > best[1])) best = [s, e];
+export function httpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const u = new URL(value.trim());
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
   }
-  return best ? `S${best[0]} · E${best[1]}` : null;
 }
 
-export const totalEpisodes = (seasons: ShelfItem['seasons']) => (seasons ?? []).reduce((n, s) => n + s.episodes, 0);
-
-/** Series status follows episode progress (web behaviour); a dropped show stays dropped. */
-export function seriesStatus(watched: number, total: number, current: ShelfStatus): ShelfStatus {
-  if (current === 'abandoned') return current;
-  if (total > 0 && watched >= total) return 'done';
-  return watched > 0 ? 'active' : 'planned';
-}
-
-export function formatDate(ts: number | undefined): string | null {
-  if (ts == null) return null;
-  return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+/** Two-letter region from the device locale, for "where to watch" (web `guessCountry`). */
+export function guessCountry(): string {
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale ?? '';
+  const region = locale.split(/[-_]/).find((part, i) => i > 0 && /^[A-Za-z]{2}$/.test(part));
+  return region ? region.toUpperCase() : 'US';
 }

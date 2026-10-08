@@ -47,8 +47,20 @@ async function send(op: OutboxOp) {
   }
 }
 
-/** Errors that mean "stop now and try again later" rather than "this op is bad". */
-const isTransient = (e: unknown) => e instanceof NetworkError || (e instanceof ApiError && (e.status === 401 || e.status === 429));
+const MAX_ATTEMPTS = 5;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Try again later (one timer at a time; an earlier flush trigger simply wins). */
+function retryIn(ms: number) {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void flushOutbox();
+  }, ms);
+}
+
+/** 2s, 4s, 8s … capped at 5 minutes. */
+const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** Math.max(0, attempts - 1));
 
 async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
   try {
@@ -56,14 +68,27 @@ async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
     await removeOp(row.seq);
     return 'continue';
   } catch (e) {
-    if (isTransient(e)) return 'stop';
+    // Rate limited: wait as long as the server asks.
+    if (e instanceof ApiError && e.status === 429) {
+      retryIn((e.retryAfter ?? 60) * 1000);
+      return 'stop';
+    }
+    // Offline / auth hiccup: the reconnect and foreground triggers bring us back; poll as a fallback.
+    if (e instanceof NetworkError || (e instanceof ApiError && e.status === 401)) {
+      retryIn(30_000);
+      return 'stop';
+    }
     // 404 on a patch/rename of something already deleted elsewhere: nothing left to do.
     if (e instanceof ApiError && e.status === 404) {
       await removeOp(row.seq);
       return 'continue';
     }
-    await recordFailure(row.seq, e instanceof Error ? e.message : 'Unknown error');
-    return 'continue';
+    // Server error or rejected op: count it (5 strikes → Sync issues) and back off before the next try,
+    // keeping later writes queued behind it so they still apply in order.
+    await recordFailure(row.seq, e instanceof Error ? e.message : 'Unknown error', MAX_ATTEMPTS);
+    if (row.attempts + 1 >= MAX_ATTEMPTS) return 'continue'; // parked in Sync issues; move on
+    retryIn(backoff(row.attempts + 1));
+    return 'stop';
   }
 }
 

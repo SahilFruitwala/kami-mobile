@@ -2,8 +2,9 @@ import { randomUUID } from 'expo-crypto';
 
 import { articlesApi } from '@/lib/api/articles';
 import { ApiError } from '@/lib/api/client';
+import { libraryApi } from '@/lib/api/library';
 import { HIGHLIGHT_NOTE_MAX, type Article, type Highlight, type HighlightColorId, type LibraryItem } from '@/lib/api/types';
-import { deleteFolderLocal, deleteItemsLocal, findItemIdByUrl, getItem, patchItemLocal, upsertFolderLocal, upsertItems } from '@/lib/db/items';
+import { deleteFolderLocal, deleteItemsLocal, findItemIdByUrl, getItem, itemsWithTag, patchItemLocal, upsertFolderLocal, upsertItems } from '@/lib/db/items';
 import { enqueue } from '@/lib/db/outbox';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
@@ -107,6 +108,46 @@ export async function saveLink(raw: string): Promise<SaveResult> {
   return { ok: true, id: item.id, existing: false, pending };
 }
 
+export const BULK_LIMIT = 50;
+
+/** Every distinct link in pasted text (one per line, or anywhere in it). */
+export function linksIn(text: string): string[] {
+  const found = text.match(/https?:\/\/[^\s<>"']+/gi) ?? text.split(/\s+/);
+  return [...new Set(found.map((t) => normalizeUrl(t)).filter((u): u is string => !!u))];
+}
+
+export type BulkResult = { saved: number; skipped: number; failed: { url: string; error: string }[] };
+
+/**
+ * Save many links at once (≤ 50). Online, the server extracts and saves them in one call
+ * (`/api/library/bulk`); offline or on a network error each becomes a link-only stub to fetch later.
+ */
+export async function saveLinks(urls: string[]): Promise<BulkResult> {
+  const fresh: string[] = [];
+  let skipped = 0;
+  for (const url of urls.slice(0, BULK_LIMIT)) {
+    if (await findItemIdByUrl(url)) skipped++;
+    else fresh.push(url);
+  }
+  if (!fresh.length) return { saved: 0, skipped, failed: [] };
+  try {
+    const res = await libraryApi.bulkSave(fresh);
+    // Already saved server-side: keep them locally, nothing to queue.
+    await upsertItems(res.saved.map((item) => ({ ...item, pending: false })));
+    return { saved: res.saved.length, skipped: skipped + res.skipped.length, failed: res.errors };
+  } catch (e) {
+    if (e instanceof ApiError && e.status !== 429 && e.status < 500) return { saved: 0, skipped, failed: fresh.map((url) => ({ url, error: e.message })) };
+    let saved = 0;
+    const failed: BulkResult['failed'] = [];
+    for (const url of fresh) {
+      const r = await saveLink(url);
+      if (r.ok) saved++;
+      else failed.push({ url, error: r.error });
+    }
+    return { saved, skipped, failed };
+  }
+}
+
 export async function setArchived(ids: string[], archived: boolean) {
   for (const id of ids) {
     await patchItemLocal(id, { archived });
@@ -157,6 +198,28 @@ export async function removeTag(id: string, tag: string) {
   if (!item) return;
   await patchItemLocal(id, { tags: applyTagOps(item.tags, [{ op: 'remove', tag }]) });
   await enqueue({ kind: 'item.patch', itemId: id, patch: { tagOps: [{ op: 'remove', tag }] } });
+  kick();
+}
+
+/** Rename a tag on every article that has it (a `rename` op per item, which merges on the server). */
+export async function renameTag(from: string, raw: string) {
+  const to = normalizeTag(raw);
+  if (!to || to === from) return;
+  for (const item of await itemsWithTag(from)) {
+    const op = { op: 'rename' as const, from, to };
+    await patchItemLocal(item.id, { tags: applyTagOps(item.tags, [op]) });
+    await enqueue({ kind: 'item.patch', itemId: item.id, patch: { tagOps: [op] } });
+  }
+  kick();
+}
+
+/** Remove a tag from every article. */
+export async function deleteTag(tag: string) {
+  for (const item of await itemsWithTag(tag)) {
+    const op = { op: 'remove' as const, tag };
+    await patchItemLocal(item.id, { tags: applyTagOps(item.tags, [op]) });
+    await enqueue({ kind: 'item.patch', itemId: item.id, patch: { tagOps: [op] } });
+  }
   kick();
 }
 
