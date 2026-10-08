@@ -70,6 +70,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="article/[id]" />
         <Stack.Screen name="shelves/[kind]/[id]" />
+        <Stack.Screen name="shelves/add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
         <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
