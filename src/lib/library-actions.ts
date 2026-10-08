@@ -293,6 +293,20 @@ export async function removeFolder(id: string) {
 export async function fetchBody(id: string): Promise<string | null> {
   const item = await getItem(id);
   if (!item) return 'This article was deleted.';
+  // The server usually already has the body — sync just doesn't ship it. Only re-extract when it doesn't.
+  const stored = await libraryApi.items.get(id).catch(() => null);
+  if (stored?.contentHtml) {
+    await upsertItems([
+      {
+        ...item,
+        contentHtml: stored.contentHtml,
+        wordCount: stored.wordCount,
+        readingMinutes: stored.readingMinutes,
+        heroImage: stored.heroImage ?? item.heroImage,
+      },
+    ]);
+    return null;
+  }
   try {
     const res = await articlesApi.extract(item.url);
     if (!res.ok) return res.error;
