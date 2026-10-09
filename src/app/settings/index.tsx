@@ -17,6 +17,7 @@ import { exportLibrary } from '@/lib/export';
 import { usePrefs, type ThemePref } from '@/lib/prefs';
 import { serverReady } from '@/lib/server-ready';
 import { redownloadLibrary, syncNow } from '@/lib/sync/bootstrap';
+import { describeError } from '@/lib/api/errors';
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -123,7 +124,7 @@ function SyncRows() {
     try {
       await syncNow(userId);
     } catch (e) {
-      Alert.alert('Could not sync', e instanceof Error ? e.message : 'Check your connection and try again.');
+      Alert.alert('Could not sync', describeError(e, 'Check your connection and try again.'));
     } finally {
       setBusy(false);
     }
@@ -168,7 +169,7 @@ function RedownloadRow() {
           try {
             await redownloadLibrary(userId);
           } catch (e) {
-            Alert.alert('Download stopped', `${e instanceof Error ? e.message : 'Network error'}. The rest will arrive on the next sync.`);
+            Alert.alert('Download stopped', `${describeError(e, 'Network error')}. The rest will arrive on the next sync.`);
           } finally {
             setBusy(false);
           }
@@ -188,7 +189,7 @@ function ExportRow() {
     try {
       await exportLibrary();
     } catch (e) {
-      Alert.alert('Export failed', e instanceof Error ? e.message : 'Please try again.');
+      Alert.alert('Export failed', describeError(e, 'Please try again.'));
     } finally {
       setBusy(false);
     }

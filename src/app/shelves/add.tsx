@@ -14,6 +14,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { lookupApi } from '@/lib/api/lookup';
 import type { LookupResult, ShelfDuplicate, ShelfTab } from '@/lib/api/types';
 import { statusLabels, tabFromSegment } from '@/lib/shelves';
+import { describeError, isNotConfigured } from '@/lib/api/errors';
 
 const TYPES: { tab: ShelfTab; label: string; hint: string }[] = [
   { tab: 'movie', label: 'Movie', hint: 'Search movies by title' },
@@ -104,7 +105,7 @@ export default function AddShelfScreen() {
         const found = await m.duplicates.mutateAsync({ tab, title: title.trim(), tmdbId: metadata.tmdbId });
         if (found.length) return setDuplicates(found);
       } catch (e) {
-        return setError(e instanceof Error ? e.message : 'Duplicate check failed.');
+        return setError(describeError(e, 'Duplicate check failed.'));
       }
     } else if (blockDuplicates) return;
     try {
@@ -120,7 +121,7 @@ export default function AddShelfScreen() {
       });
       router.back();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save that item.");
+      setError(describeError(e, "Couldn't save that item."));
     }
   };
 
@@ -163,7 +164,9 @@ export default function AddShelfScreen() {
               {lookup.isFetching && tab !== 'wishlist' ? <ActivityIndicator color={theme.textSecondary} style={styles.spinner} /> : null}
               {lookup.isError && tab !== 'wishlist' ? (
                 <ThemedText type="small" themeColor="danger">
-                  Lookup failed — try again, or add it manually.
+                  {isNotConfigured(lookup.error)
+                    ? 'Search isn’t set up on the KAMI server — add it manually.'
+                    : `${describeError(lookup.error, 'Lookup failed.')} You can also add it manually.`}
                 </ThemedText>
               ) : null}
               {results?.length === 0 && !lookup.isFetching ? (

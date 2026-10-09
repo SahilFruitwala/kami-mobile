@@ -11,6 +11,7 @@ import { useExtractsOverview } from '@/hooks/use-extracts';
 import { useTheme } from '@/hooks/use-theme';
 import type { ExtractSource } from '@/lib/api/extracts';
 import { serverReady } from '@/lib/server-ready';
+import { describeError } from '@/lib/api/errors';
 
 /** Saved pages + questions that Firecrawl answers on demand (web `/extracts`). */
 export default function ExtractsScreen() {
@@ -54,7 +55,7 @@ function Sources({ onNew }: { onNew: () => void }) {
         overview.isPending ? (
           <Empty icon="hourglass-outline" title="Loading…" />
         ) : overview.error ? (
-          <Empty icon="cloud-offline-outline" title="Could not load extracts" hint={overview.error.message} />
+          <Empty icon="cloud-offline-outline" title="Could not load extracts" hint={describeError(overview.error)} />
         ) : (
           <View style={styles.grow}>
             <Empty

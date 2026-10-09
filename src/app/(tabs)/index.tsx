@@ -17,6 +17,7 @@ import { findItemIdByUrl, type ItemSummary } from '@/lib/db/items';
 import { removeItems, saveLink, setArchived, setFavorited } from '@/lib/library-actions';
 import { findUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
+import { describeError } from '@/lib/api/errors';
 
 type View_ = 'inbox' | 'archive' | 'favorites';
 
@@ -63,7 +64,7 @@ export default function LibraryScreen() {
     try {
       await syncNow();
     } catch (e) {
-      Alert.alert('Could not refresh', e instanceof Error ? e.message : 'Check your connection and try again.');
+      Alert.alert('Could not refresh', describeError(e, 'Check your connection and try again.'));
     } finally {
       setRefreshing(false);
     }

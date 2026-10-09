@@ -8,15 +8,14 @@ import { Button, Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Notice, 
 import { Spacing } from '@/constants/theme';
 import { useFeedActions, useFeedEntries, useFeedsOverview } from '@/hooks/use-feeds';
 import { useTheme } from '@/hooks/use-theme';
-import { isApiError } from '@/lib/api/client';
+import { describeError } from '@/lib/api/errors';
 import type { FeedEntry, FeedEntryView } from '@/lib/api/feeds';
 import { serverReady } from '@/lib/server-ready';
 
 const VIEWS: FeedEntryView[] = ['unread', 'all', 'saved'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-const errorText = (e: unknown) =>
-  isApiError(e, 429) ? `Too many requests. Try again in ${Math.ceil((e.retryAfter ?? 60) / 60)} min.` : e instanceof Error ? e.message : 'Something went wrong.';
+const errorText = (e: unknown) => describeError(e, 'Something went wrong.');
 
 export default function FeedsScreen() {
   if (!serverReady) {

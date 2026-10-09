@@ -10,6 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { FeedSummary } from '@/lib/api/feeds';
 import { exportOpml, importOpml } from '@/lib/export';
 import { serverReady } from '@/lib/server-ready';
+import { describeError } from '@/lib/api/errors';
 
 /** Subscriptions (rename, unfollow, errors), the newsletter address, and OPML in / out. */
 export default function ManageFeedsScreen() {
@@ -26,7 +27,7 @@ function Manage() {
   const [busy, setBusy] = useState<'import' | 'export' | null>(null);
 
   if (overview.isPending) return <Empty icon="hourglass-outline" title="Loading…" />;
-  if (overview.error) return <Empty icon="cloud-offline-outline" title="Could not load your feeds" hint={overview.error.message} />;
+  if (overview.error) return <Empty icon="cloud-offline-outline" title="Could not load your feeds" hint={describeError(overview.error)} />;
   const { feeds, inbox: mailbox } = overview.data;
 
   const confirmRemove = (f: FeedSummary) =>
@@ -47,7 +48,7 @@ function Manage() {
       if (res) Alert.alert('Import finished', `${res.added} feed${res.added === 1 ? '' : 's'} added${res.skipped ? `, ${res.skipped} already followed or unreadable` : ''}.`);
       void overview.refetch();
     } catch (e) {
-      Alert.alert('Import failed', e instanceof Error ? e.message : undefined);
+      Alert.alert('Import failed', describeError(e));
     } finally {
       setBusy(null);
     }
@@ -58,7 +59,7 @@ function Manage() {
     try {
       await exportOpml();
     } catch (e) {
-      Alert.alert('Export failed', e instanceof Error ? e.message : undefined);
+      Alert.alert('Export failed', describeError(e));
     } finally {
       setBusy(null);
     }

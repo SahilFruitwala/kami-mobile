@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 
 import { extractsApi, type ExtractSourceInput } from '@/lib/api/extracts';
 import { serverReady } from '@/lib/server-ready';
+import { describeError } from '@/lib/api/errors';
 
 export const extractKeys = {
   all: ['extracts'] as const,
@@ -10,7 +11,7 @@ export const extractKeys = {
   results: (id: string) => ['extracts', 'results', id] as const,
 };
 
-const fail = (fallback: string) => (err: unknown) => Alert.alert(fallback, err instanceof Error ? err.message : undefined);
+const fail = (fallback: string) => (err: unknown) => Alert.alert(fallback, describeError(err));
 
 export const useExtractsOverview = () => useQuery({ queryKey: extractKeys.overview, queryFn: extractsApi.overview, enabled: serverReady });
 

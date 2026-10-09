@@ -17,6 +17,7 @@ import { shelvesApi } from '@/lib/api/shelves';
 import type { BookRow, ShelfDetail, ShelfTab } from '@/lib/api/types';
 import { serverReady } from '@/lib/server-ready';
 import { formatDate, guessCountry, hasDetail, httpUrl, statusText, tabFromSegment } from '@/lib/shelves';
+import { describeError } from '@/lib/api/errors';
 
 type DetailTab = Exclude<ShelfTab, 'wishlist'>;
 const META: Record<DetailTab, { label: string; eyebrow: string }> = {
@@ -58,7 +59,7 @@ export default function ShelfDetailScreen() {
 function Loader({ tab, id, eyebrow, onRemoved }: { tab: DetailTab; id: string; eyebrow: string; onRemoved: () => void }) {
   const query = useShelfDetail(tab, id);
   if (query.isPending) return <Empty icon="hourglass-outline" title="Loading…" />;
-  if (query.error) return <Empty icon="cloud-offline-outline" title="Could not load this item" hint={query.error.message} />;
+  if (query.error) return <Empty icon="cloud-offline-outline" title="Could not load this item" hint={describeError(query.error)} />;
   const detail = query.data;
   if (!detail || detail.type === 'wishlist') {
     return <Empty icon="albums-outline" title="Not on your shelf" hint={`This ${tab === 'tv' ? 'series' : tab} was removed, or the link is wrong.`} />;
@@ -373,7 +374,7 @@ function BookProgress({ book }: { book: BookRow }) {
           text: res.status === 'done' ? 'Finished — marked read' : res.percent === 0 ? 'Progress cleared' : `Saved · ${res.percent}%`,
           error: false,
         }),
-      onError: (e) => err(e instanceof Error ? e.message : "Couldn't save progress."),
+      onError: (e) => err(describeError(e, "Couldn't save progress.")),
     });
   };
 
@@ -445,7 +446,7 @@ function EpisodeTracker({ id }: { id: string }) {
   if (error) {
     return (
       <ThemedText type="small" themeColor="danger">
-        {error.message}
+        {describeError(error)}
       </ThemedText>
     );
   }
