@@ -1,7 +1,8 @@
+import { imageUrls } from '@/lib/reader-images';
+
+// Hoisted above the import by babel-jest.
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('expo-file-system', () => ({ Directory: jest.fn(), File: jest.fn(), Paths: {} }));
-
-import { imageUrls } from '@/lib/reader-images';
 
 describe('imageUrls', () => {
   it('finds src and data-src, resolves relative paths and skips data URLs', () => {
