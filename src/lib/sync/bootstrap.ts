@@ -3,6 +3,7 @@ import { LIBRARY_BOOT_LIMIT, type LibraryCursor } from '@/lib/api/types';
 import { clearAllData, getDb, getMeta, setMeta } from '@/lib/db';
 import { countItems, deleteItemsLocal, listFolders, replaceFolders, upsertItems } from '@/lib/db/items';
 import { itemIdsWithPendingWrites } from '@/lib/db/outbox';
+import { clearImageCache } from '@/lib/reader-images';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /**
@@ -20,6 +21,7 @@ let inflight: Promise<void> | null = null;
 export async function resetLocalData() {
   seq += 1;
   await clearAllData();
+  clearImageCache();
 }
 
 export function syncLibrary(userId: string): Promise<void> {
@@ -32,7 +34,10 @@ export function syncLibrary(userId: string): Promise<void> {
 async function run(userId: string) {
   // A different account on this device: drop the previous user's data first.
   const owner = await getMeta('userId');
-  if (owner && owner !== userId) await clearAllData();
+  if (owner && owner !== userId) {
+    await clearAllData();
+    clearImageCache();
+  }
   await setMeta('userId', userId);
 
   const mine = ++seq;

@@ -32,7 +32,7 @@ import {
   updateHighlight,
 } from '@/lib/library-actions';
 import { FONT_SIZE, READER_FONT_IDS, READER_FONTS, usePrefs } from '@/lib/prefs';
-import { fetchImageDataUrl } from '@/lib/reader-images';
+import { readerImage } from '@/lib/reader-images';
 
 const INKS = Object.keys(HighlightColors) as HighlightColor[];
 const inkLabel = (c: HighlightColor) => c[0].toUpperCase() + c.slice(1);
@@ -140,6 +140,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
     if (speaking != null) return stopSpeaking();
     const run = ++speechRun.current;
     const rate = prefs.ttsRate;
+    const voice = prefs.ttsVoice ?? undefined;
     const next = (index: number) => {
       if (run !== speechRun.current) return;
       const text = blocks.current[index];
@@ -147,6 +148,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
       setSpeaking(index);
       Speech.speak(text, {
         rate,
+        voice,
         onDone: () => next(index + 1),
         onError: () => {
           if (run === speechRun.current) setSpeaking(null);
@@ -284,7 +286,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
         else if (action === 'details') latest.current.openDetails();
         else await WebBrowser.openBrowserAsync(it.url);
       },
-      resolveImage: (src: string) => fetchImageDataUrl(src),
+      resolveImage: (src: string) => readerImage(src),
     }),
     [],
   );
@@ -361,6 +363,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               html={item.contentHtml}
               articleUrl={item.url}
               apiOrigin={API_URL}
+              nativeImages={prefs.offlineImages}
               title={item.title}
               byline={byline}
               highlights={paintable}

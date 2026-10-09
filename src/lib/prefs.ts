@@ -32,6 +32,12 @@ export type Prefs = {
   ttsRate: number;
   /** Offer the link on the clipboard when saving. */
   detectClipboard: boolean;
+  /** After a link arrives from the share sheet: open it, or stay in the library. */
+  afterShare: 'open' | 'library';
+  /** expo-speech voice identifier; null = the system default for the language. */
+  ttsVoice: string | null;
+  /** Download an article's images when it is saved, so they show offline. */
+  offlineImages: boolean;
   /** Ink pre-selected in the highlight panel. */
   ink: HighlightColorId;
   /** The welcome pages have been seen on this device. */
@@ -50,6 +56,9 @@ const defaults: Prefs = {
   resume: true,
   ttsRate: 1,
   detectClipboard: true,
+  afterShare: 'open',
+  ttsVoice: null,
+  offlineImages: true,
   ink: 'vermilion',
   onboarded: false,
 };

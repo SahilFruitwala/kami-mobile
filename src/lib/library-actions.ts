@@ -1,13 +1,25 @@
 import { randomUUID } from 'expo-crypto';
 
 import { articlesApi } from '@/lib/api/articles';
-import { ApiError } from '@/lib/api/client';
+import { API_URL, ApiError, NetworkError } from '@/lib/api/client';
 import { libraryApi } from '@/lib/api/library';
 import { HIGHLIGHT_NOTE_MAX, type Article, type Highlight, type HighlightColorId, type LibraryItem } from '@/lib/api/types';
-import { deleteFolderLocal, deleteItemsLocal, findItemIdByUrl, getItem, itemsWithTag, patchItemLocal, upsertFolderLocal, upsertItems } from '@/lib/db/items';
+import {
+  deleteFolderLocal,
+  deleteItemsLocal,
+  findItemIdByUrl,
+  getItem,
+  itemsWithTag,
+  patchItemLocal,
+  pendingItemIds,
+  upsertFolderLocal,
+  upsertItems,
+} from '@/lib/db/items';
 import { enqueue } from '@/lib/db/outbox';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
 import { normalizeTag, normalizeUrl } from '@/lib/links';
+import { usePrefs } from '@/lib/prefs';
+import { prefetchArticleImages } from '@/lib/reader-images';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /**
@@ -16,6 +28,11 @@ import { flushOutbox } from '@/lib/sync/outbox-runner';
  */
 
 const kick = () => void flushOutbox();
+
+/** Keep a newly saved article's pictures on the device too (Settings → "Save images for offline"). */
+function keepImages(item: Pick<LibraryItem, 'contentHtml' | 'url'>) {
+  if (usePrefs.getState().prefs.offlineImages) prefetchArticleImages(item.contentHtml, item.url);
+}
 
 function articleToItem(a: Article, extras: Partial<LibraryItem> = {}): LibraryItem {
   return {
@@ -51,6 +68,7 @@ export async function saveExtracted(article: Article): Promise<string> {
   await upsertItems([{ ...item, pending: false }]);
   await enqueue({ kind: 'item.upsert', itemId: item.id });
   kick();
+  keepImages(item);
   return item.id;
 }
 
@@ -91,6 +109,7 @@ export async function saveLink(raw: string): Promise<SaveResult> {
   await upsertItems([{ ...item, pending }]);
   await enqueue({ kind: 'item.upsert', itemId: item.id });
   kick();
+  keepImages(item);
   return { ok: true, id: item.id, existing: false, pending };
 }
 
@@ -114,6 +133,7 @@ export async function saveLinks(urls: string[]): Promise<BulkResult> {
     const res = await libraryApi.bulkSave(fresh);
     // Already saved server-side: keep them locally, nothing to queue.
     await upsertItems(res.saved.map((item) => ({ ...item, pending: false })));
+    res.saved.forEach(keepImages);
     return { saved: res.saved.length, skipped: skipped + res.skipped.length, failed: res.errors };
   } catch (e) {
     if (e instanceof ApiError && e.status !== 429 && e.status < 500) return { saved: 0, skipped, failed: fresh.map((url) => ({ url, error: e.message })) };
@@ -269,10 +289,13 @@ export async function removeFolder(id: string) {
   kick();
 }
 
-/** Fetch the article body for a link-only save and store it. Returns an error message, or null on success. */
-export async function fetchBody(id: string): Promise<string | null> {
+type BodyResult = { ok: true } | { ok: false; error: string; /** worth trying again later (offline, rate limit, server error) */ retry: boolean };
+
+const transient = (e: unknown) => e instanceof NetworkError || (e instanceof ApiError && (e.status === 429 || e.status >= 500));
+
+async function loadBody(id: string): Promise<BodyResult> {
   const item = await getItem(id);
-  if (!item) return 'This article was deleted.';
+  if (!item) return { ok: false, error: 'This article was deleted.', retry: false };
   // The server usually already has the body — sync just doesn't ship it. Only re-extract when it doesn't.
   const stored = await libraryApi.items.get(id).catch(() => null);
   if (stored?.contentHtml) {
@@ -283,13 +306,15 @@ export async function fetchBody(id: string): Promise<string | null> {
         wordCount: stored.wordCount,
         readingMinutes: stored.readingMinutes,
         heroImage: stored.heroImage ?? item.heroImage,
+        pending: false,
       },
     ]);
-    return null;
+    keepImages({ contentHtml: stored.contentHtml, url: item.url });
+    return { ok: true };
   }
   try {
     const res = await articlesApi.extract(item.url);
-    if (!res.ok) return res.error;
+    if (!res.ok) return { ok: false, error: res.error, retry: false };
     const a = res.article;
     await upsertItems([
       {
@@ -309,8 +334,39 @@ export async function fetchBody(id: string): Promise<string | null> {
     ]);
     await enqueue({ kind: 'item.upsert', itemId: id });
     kick();
-    return null;
+    keepImages({ contentHtml: a.contentHtml, url: item.url });
+    return { ok: true };
   } catch (e) {
-    return e instanceof Error ? e.message : 'Could not fetch this article.';
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not fetch this article.', retry: transient(e) };
+  }
+}
+
+/** Fetch the article body for a link-only save and store it. Returns an error message, or null on success. */
+export async function fetchBody(id: string): Promise<string | null> {
+  const res = await loadBody(id);
+  return res.ok ? null : res.error;
+}
+
+// Links the server could not extract this session: don't ask again until the next launch.
+const unextractable = new Set<string>();
+let retrying = false;
+
+/**
+ * Fill in link-only saves (made offline, or while extraction failed) once we're back online —
+ * not only when the article is opened. A few per pass; stops at the first transient failure.
+ */
+export async function retryPendingSaves(): Promise<void> {
+  if (!API_URL || retrying) return;
+  retrying = true;
+  try {
+    for (const id of await pendingItemIds(10)) {
+      if (unextractable.has(id)) continue;
+      const res = await loadBody(id);
+      if (res.ok) continue;
+      if (res.retry) return;
+      unextractable.add(id);
+    }
+  } finally {
+    retrying = false;
   }
 }

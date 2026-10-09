@@ -1,9 +1,12 @@
 import { useAuth, useUser } from '@clerk/expo';
+import { Column, RNHostView, Row, Text } from '@expo/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Alert } from 'react-native';
+import { Image } from 'expo-image';
+import { Alert, StyleSheet } from 'react-native';
 
 import { ActionRow, InfoRow } from '@/components/grouped-list';
 import { usePendingWrites } from '@/hooks/use-library';
+import { useTheme } from '@/hooks/use-theme';
 import { libraryApi } from '@/lib/api/library';
 import { serverReady } from '@/lib/server-ready';
 
@@ -36,9 +39,31 @@ export function AccountRows() {
 
   return (
     <>
-      <InfoRow title={name} detail={email} />
+      <IdentityRow name={name} email={email} imageUrl={user?.hasImage ? user.imageUrl : null} />
       {count ? <InfoRow title="Library" value={count} /> : null}
       <ActionRow title="Sign out" danger onPress={confirm} />
     </>
   );
 }
+
+/** Avatar (when the account has one), name and email. */
+function IdentityRow({ name, email, imageUrl }: { name: string; email?: string; imageUrl: string | null }) {
+  const theme = useTheme();
+  return (
+    <Row alignment="center" spacing={12}>
+      {imageUrl ? (
+        <RNHostView matchContents>
+          <Image source={imageUrl} style={styles.avatar} contentFit="cover" accessibilityLabel={`${name}'s profile picture`} />
+        </RNHostView>
+      ) : null}
+      <Column alignment="start" spacing={2}>
+        <Text textStyle={{ color: theme.text, fontSize: 17 }}>{name}</Text>
+        {email ? <Text textStyle={{ color: theme.textSecondary, fontSize: 14 }}>{email}</Text> : null}
+      </Column>
+    </Row>
+  );
+}
+
+const styles = StyleSheet.create({
+  avatar: { width: 44, height: 44, borderRadius: 22 },
+});

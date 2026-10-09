@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { toastSaved } from '@/components/save-flow';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -53,6 +54,7 @@ export default function AddScreen() {
     // Open straight into the article; the list updates underneath.
     router.dismissTo('/');
     router.push({ pathname: '/article/[id]', params: { id: res.id } });
+    toastSaved(res, { opened: true });
   };
 
   return (

@@ -6,10 +6,12 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { Toaster } from '@/components/toast';
 import { Colors } from '@/constants/theme';
 import { AuthProvider, authEnabled } from '@/lib/auth/provider';
 import { AuthEffects, useAuthState } from '@/lib/auth/session';
 import { seedDevData } from '@/lib/dev-seed';
+import { retryPendingSaves } from '@/lib/library-actions';
 import { usePrefs } from '@/lib/prefs';
 import { queryClient } from '@/lib/query-client';
 import { startOutboxTriggers } from '@/lib/sync/outbox-runner';
@@ -23,7 +25,7 @@ const pushed = { headerShown: true, headerShadowVisible: false, headerBackButton
 export default function RootLayout() {
   useEffect(() => {
     if (!authEnabled) void seedDevData();
-    return startOutboxTriggers();
+    return startOutboxTriggers(retryPendingSaves);
   }, []);
 
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
@@ -41,6 +43,7 @@ export default function RootLayout() {
           <QueryClientProvider client={queryClient}>
             <AuthEffects />
             <RootNavigator />
+            <Toaster />
           </QueryClientProvider>
         </AuthProvider>
       </ThemeProvider>
@@ -76,6 +79,7 @@ function RootNavigator() {
         <Stack.Screen name="add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
         <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
+        <Stack.Screen name="settings/licenses" options={{ ...pushed, title: 'Licenses' }} />
         <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
         <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
         <Stack.Screen name="trips/index" options={{ ...pushed, title: 'Trips' }} />

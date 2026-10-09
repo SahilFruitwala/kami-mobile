@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
+import { toastSaved } from '@/components/save-flow';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
@@ -255,6 +256,7 @@ function CopiedLinkBanner() {
     setDismissed(true);
     if (!res.ok) return Alert.alert('Could not save', res.error);
     router.push({ pathname: '/article/[id]', params: { id: res.id } });
+    toastSaved(res, { opened: true });
   };
 
   let host = '';
