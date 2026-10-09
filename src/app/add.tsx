@@ -8,7 +8,8 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { BULK_LIMIT, linksIn, saveLink, saveLinks, type BulkResult } from '@/lib/library-actions';
+import { BULK_LIMIT, saveLink, saveLinks, type BulkResult } from '@/lib/library-actions';
+import { linksIn } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
 
 /** Save one link (opens it) or paste several, one per line, to save them all at once. */

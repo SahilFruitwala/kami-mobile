@@ -5,17 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { normalizeUrl, saveLink } from '@/lib/library-actions';
+import { saveLink } from '@/lib/library-actions';
 
 import { ThemedText } from './themed-text';
 import { Button } from './ui';
-
-/** First http(s) link in shared text ("Look at this https://…"), or the text itself if it is a bare domain. */
-export function findUrl(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const hit = /https?:\/\/[^\s<>"']+/i.exec(text)?.[0];
-  return normalizeUrl(hit ?? text.trim());
-}
 
 /**
  * Save a link handed to the app (share sheet, `kamimobile://save?url=`), then open it.

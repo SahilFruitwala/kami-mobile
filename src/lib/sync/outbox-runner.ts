@@ -60,7 +60,7 @@ function retryIn(ms: number) {
 }
 
 /** 2s, 4s, 8s … capped at 5 minutes. */
-const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** Math.max(0, attempts - 1));
+export const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** Math.max(0, attempts - 1));
 
 async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
   try {

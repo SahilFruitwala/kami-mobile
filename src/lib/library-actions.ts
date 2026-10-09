@@ -7,6 +7,7 @@ import { HIGHLIGHT_NOTE_MAX, type Article, type Highlight, type HighlightColorId
 import { deleteFolderLocal, deleteItemsLocal, findItemIdByUrl, getItem, itemsWithTag, patchItemLocal, upsertFolderLocal, upsertItems } from '@/lib/db/items';
 import { enqueue } from '@/lib/db/outbox';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
+import { normalizeTag, normalizeUrl } from '@/lib/links';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /**
@@ -15,21 +16,6 @@ import { flushOutbox } from '@/lib/sync/outbox-runner';
  */
 
 const kick = () => void flushOutbox();
-
-export function normalizeTag(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').slice(0, 28);
-}
-
-export function normalizeUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed || /\s/.test(trimmed)) return null;
-  try {
-    const u = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    return u.hostname.includes('.') ? u.href : null;
-  } catch {
-    return null;
-  }
-}
 
 function articleToItem(a: Article, extras: Partial<LibraryItem> = {}): LibraryItem {
   return {
@@ -109,12 +95,6 @@ export async function saveLink(raw: string): Promise<SaveResult> {
 }
 
 export const BULK_LIMIT = 50;
-
-/** Every distinct link in pasted text (one per line, or anywhere in it). */
-export function linksIn(text: string): string[] {
-  const found = text.match(/https?:\/\/[^\s<>"']+/gi) ?? text.split(/\s+/);
-  return [...new Set(found.map((t) => normalizeUrl(t)).filter((u): u is string => !!u))];
-}
 
 export type BulkResult = { saved: number; skipped: number; failed: { url: string; error: string }[] };
 

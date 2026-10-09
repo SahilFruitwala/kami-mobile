@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
-import { findUrl } from '@/components/save-flow';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
@@ -16,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useSyncNow } from '@/lib/auth/session';
 import { findItemIdByUrl, type ItemSummary } from '@/lib/db/items';
 import { removeItems, saveLink, setArchived, setFavorited } from '@/lib/library-actions';
+import { findUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
 
 type View_ = 'inbox' | 'archive' | 'favorites';

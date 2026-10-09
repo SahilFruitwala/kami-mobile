@@ -1,7 +1,8 @@
 import { useIncomingShare } from 'expo-sharing';
 import { useEffect, useState } from 'react';
 
-import { findUrl, SaveFlow } from '@/components/save-flow';
+import { SaveFlow } from '@/components/save-flow';
+import { findUrl } from '@/lib/links';
 
 /** Landing screen for the OS share sheet (expo-sharing routes `…://expo-sharing` here via +native-intent). */
 export default function ShareScreen() {
