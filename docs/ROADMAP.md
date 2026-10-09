@@ -7,7 +7,7 @@
 - **On the real data layer:** SQLite store, outbox, bootstrap paging, API client, Clerk hosted sign-in, Library / Reader / Vault / Add on SQLite, Feeds, Shelves, Trips and Extracts on the API. The mock store is gone.
 - **Onboarding + sign-in:** welcome pages → sign-in → app, routed with `Stack.Protected` guards.
 - **Reader:** article rendered in an Expo DOM component (`src/components/reader/reader-body.tsx`) — native text selection for highlights.
-- `tsc` and `expo lint` are clean. No tests yet.
+- `tsc`, `expo lint` and `jest` (jest-expo) are clean; CI runs them plus `expo-doctor` (`.github/workflows/ci.yml`).
 
 ## Gaps
 
@@ -24,20 +24,20 @@
 - [x] **Reader prefs** moved to `src/lib/prefs.ts` ("Reset demo data" removed).
 - [x] Delete `store.ts`, `seed.ts`, `types.ts` once Shelves is on the API.
 - [ ] **Paper tones & fonts:** reconcile paper/white/sepia/night with pale/aged/sumi; ship font files (`assets/fonts/`). Reader now offers Serif / Book / Sans / Mono from system font stacks.
-- [x] **Capture:** `expo-sharing` share extension (iOS) + `SEND text/plain` intent (Android), routed by `src/app/+native-intent.tsx` to `share.tsx`; `kamimobile://save?url=` deep link (`save.tsx`); clipboard banner on Library; bulk paste (≤50 URLs → `/api/library/bulk`). Needs a dev build; on iOS the App Group `group.com.sahilfruitwala.kami` is registered by EAS. Still open: toast with Undo.
+- [x] **Capture:** `expo-sharing` share extension (iOS) + `SEND text/plain` intent (Android), routed by `src/app/+native-intent.tsx` to `share.tsx`; `kamimobile://save?url=` deep link (`save.tsx`); clipboard banner on Library; bulk paste (≤50 URLs → `/api/library/bulk`). Needs a dev build; on iOS the App Group `group.com.sahilfruitwala.kami` is registered by EAS. Saves confirm with a toast + Undo ("Already in your library" for duplicates).
 - [x] **Sync issues screen** (`src/app/sync-issues.tsx`): Retry / Discard per op and for all.
-- [x] **Library:** pull-to-refresh, swipe archive/favourite, Folders & tags screen (folder CRUD, tag rename/delete everywhere), offline banner. Still open: skeleton loading.
-- [ ] **Outbox:** ~~exponential backoff and `retry-after`~~ (done); retry link-only extraction on reconnect (not only when opened); image prefetch on save.
+- [x] **Library:** pull-to-refresh, swipe archive/favourite, Folders & tags screen (folder CRUD, tag rename/delete everywhere), offline banner, skeleton rows while loading.
+- [x] **Outbox:** exponential backoff and `retry-after`; link-only saves re-extracted after the outbox flushes on reconnect / foreground; article images prefetched to an on-device store on save (and kept when opened), so the reader shows them offline.
 - [x] **Reader:** DOM component chosen (SPEC risk 4): native long-press + drag selection, widened to whole words, anchored like web `highlight-html.ts`; highlight undo; block-by-block TTS with the current block marked; TTS stops on background; proxy images loaded with the session token.
 
 ### P2 — scope & polish
 
 - [x] Trips (board + streaming agent chat) and Extracts screens.
 - [x] Tab bar per SPEC §8: More tab replaces Settings.
-- [ ] Jest (`jest-expo`) and the SPEC §10 unit tests; `test` script; `expo-doctor` in CI.
+- [x] Jest (`jest-expo`) and the SPEC §10 unit tests (API client, outbox merge/backoff, tag/highlight ops, trip date math, shelf mapping, URL parsing); `test` script; `expo-doctor` in CI. Still open: MSW integration tests for bootstrap paging / offline replay, and DOM tests for highlight anchoring (`reader-html.ts`).
 - [x] Hard-coded `#C0392B` replaced by the `danger` theme token.
-- [ ] SF Symbols via `expo-symbols` on iOS (Ionicons/Material on Android); reduced motion; FlashList + the §7.12 cold-start budget.
-- [ ] 429 "try again in N minutes" and "not configured on the server" states.
+- [ ] SF Symbols via `expo-symbols` on iOS (Ionicons/Material on Android); FlashList + the §7.12 cold-start budget (needs measuring on a device). ~~Reduced motion~~ (done: sheets cross-fade, skeleton pulse stops, Reanimated animations follow the system setting).
+- [x] 429 "try again in N minutes" and "not configured on the server" states (`src/lib/api/errors.ts`, used by every screen and mutation hook).
 
 ## Pages
 
@@ -54,20 +54,20 @@ Tabs: **Library · Feeds · Shelves · Vault · More**
 | `add` (modal) | Save link | Single URL or multi-line bulk |
 | `library/organize` | Folders & tags | Folder CRUD, tag rename/delete |
 | `feeds/manage` | Manage feeds | Subscriptions + error badges, rename/delete, newsletter address (copy/rotate), OPML import/export |
-| `feeds/[id]` (optional) | Feed entries | One feed + mark all read |
+| ~~`feeds/[id]`~~ | Feed entries | Not needed: the Feeds tab's feed picker + "Mark all read" cover it |
 | `shelves/add` (modal) | Lookup | TMDB / Open Library search, duplicates check, manual entry fallback |
 | `shelves/[kind]/[id]` | Shelf detail | Status, notes, episodes, page/percent progress, where to watch |
 | `trips/index`, `trips/[id]`, `trips/[id]/chat` | Trips / board | Itinerary · Hotels · Details; agent chat as a pushed screen |
 | `extracts/index`, `extracts/[id]` | Extracts | Sources, run, pending result Accept/Discard |
 | `sync-issues` | Sync issues | Failed ops, Retry / Discard / Retry all |
-| `settings`, `settings/reader` | Settings | See below |
+| `settings`, `settings/reader`, `settings/licenses` | Settings | See below |
 | `onboarding` | Welcome | Four pages, skip / replay from Settings |
 | `sign-in` | Sign in | Hosted Clerk sign-in / sign-up; name prompt after sign-up |
 | `save`, `share` | Capture | Deep link and share-sheet landing: save, then open the article |
 
 ## Settings
 
-> Built (`src/app/settings/`) except: avatar, voice picker, share-sheet behaviour, "download images for offline" and licenses — each lands with the feature it controls.
+> Built (`src/app/settings/`), including avatar, voice picker, share-sheet behaviour (open / save quietly), "Save images for offline" (+ size and clear) and open-source licenses.
 
 Native grouped list (`@expo/ui` `List` / `Switch` / `Picker` / `Slider`). Keep the paper palette tokens; system colours only for native controls.
 
