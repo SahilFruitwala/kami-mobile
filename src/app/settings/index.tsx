@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Alert } from 'react-native';
 
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
+import { showToast } from '@/components/toast';
 import { timeAgo } from '@/components/ui';
 import { paperLabel } from '@/constants/theme';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
@@ -16,7 +17,9 @@ import { authEnabled } from '@/lib/auth/provider';
 import { exportLibrary } from '@/lib/export';
 import { usePrefs, type ThemePref } from '@/lib/prefs';
 import { serverReady } from '@/lib/server-ready';
+import { clearImageCache, imageCacheSize } from '@/lib/reader-images';
 import { redownloadLibrary, syncNow } from '@/lib/sync/bootstrap';
+import { describeError } from '@/lib/api/errors';
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -26,6 +29,7 @@ const THEMES: { value: ThemePref; label: string }[] = [
 
 function formatBytes(chars: number) {
   // Bodies are mostly ASCII HTML, so characters ≈ bytes.
+  if (chars === 0) return '0 KB';
   if (chars < 1024 * 1024) return `${Math.max(1, Math.round(chars / 1024))} KB`;
   return `${(chars / (1024 * 1024)).toFixed(1)} MB`;
 }
@@ -67,8 +71,14 @@ export default function SettingsScreen() {
           value={prefs.detectClipboard}
           onValueChange={(detectClipboard) => setPrefs({ detectClipboard })}
         />
+        <ControlRow title="Shared links">
+          <Picker selectedValue={prefs.afterShare} onValueChange={(afterShare) => setPrefs({ afterShare })}>
+            <Picker.Item label="Open article" value="open" />
+            <Picker.Item label="Save quietly" value="library" />
+          </Picker>
+        </ControlRow>
         <SectionFooter>
-          <NoteText>When you save a link, KAMI fills in a URL from the clipboard.</NoteText>
+          <NoteText>KAMI offers the link on your clipboard when you save. A link shared from another app opens straight away, or is saved quietly to your library.</NoteText>
         </SectionFooter>
       </Section>
 
@@ -78,7 +88,12 @@ export default function SettingsScreen() {
           title="On this device"
           value={stats ? `${stats.items} article${stats.items === 1 ? '' : 's'} · ${formatBytes(stats.bodyChars)}` : '…'}
         />
+        <Switch label="Save images for offline" value={prefs.offlineImages} onValueChange={(offlineImages) => setPrefs({ offlineImages })} />
+        <ImageCacheRows />
         {serverReady ? <RedownloadRow /> : null}
+        <SectionFooter>
+          <NoteText>With offline images on, pictures in articles you save or open are kept on this device.</NoteText>
+        </SectionFooter>
       </Section>
 
       {serverReady ? (
@@ -104,6 +119,7 @@ export default function SettingsScreen() {
         {API_URL ? <InfoRow title="Server" value={API_URL.replace(/^https?:\/\//, '')} /> : null}
         {API_URL ? <ActionRow title="Open KAMI on the web" onPress={() => void WebBrowser.openBrowserAsync(API_URL)} /> : null}
         <ActionRow title="Show welcome tour" onPress={() => setPrefs({ onboarded: false })} />
+        <LinkRow title="Open-source licenses" onPress={() => router.push('/settings/licenses')} />
       </Section>
     </GroupedList>
   );
@@ -123,7 +139,7 @@ function SyncRows() {
     try {
       await syncNow(userId);
     } catch (e) {
-      Alert.alert('Could not sync', e instanceof Error ? e.message : 'Check your connection and try again.');
+      Alert.alert('Could not sync', describeError(e, 'Check your connection and try again.'));
     } finally {
       setBusy(false);
     }
@@ -168,7 +184,7 @@ function RedownloadRow() {
           try {
             await redownloadLibrary(userId);
           } catch (e) {
-            Alert.alert('Download stopped', `${e instanceof Error ? e.message : 'Network error'}. The rest will arrive on the next sync.`);
+            Alert.alert('Download stopped', `${describeError(e, 'Network error').replace(/\.$/, '')}. The rest will arrive on the next sync.`);
           } finally {
             setBusy(false);
           }
@@ -180,6 +196,30 @@ function RedownloadRow() {
   return <ActionRow title={busy ? 'Downloading…' : 'Re-download library'} onPress={start} />;
 }
 
+/** Space the saved article images take, and a way to free it. */
+function ImageCacheRows() {
+  const [size, setSize] = useState(() => imageCacheSize());
+  const clear = () =>
+    Alert.alert('Clear saved images?', 'Articles stay readable; their pictures download again when you open them online.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear',
+        style: 'destructive',
+        onPress: () => {
+          clearImageCache();
+          setSize(imageCacheSize());
+          showToast('Saved images cleared');
+        },
+      },
+    ]);
+  return (
+    <>
+      <InfoRow title="Saved images" value={formatBytes(size)} />
+      {size > 0 ? <ActionRow title="Clear saved images" onPress={clear} /> : null}
+    </>
+  );
+}
+
 function ExportRow() {
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -188,7 +228,7 @@ function ExportRow() {
     try {
       await exportLibrary();
     } catch (e) {
-      Alert.alert('Export failed', e instanceof Error ? e.message : 'Please try again.');
+      Alert.alert('Export failed', describeError(e, 'Please try again.'));
     } finally {
       setBusy(false);
     }

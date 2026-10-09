@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 
-import { findUrl, SaveFlow } from '@/components/save-flow';
+import { SaveFlow } from '@/components/save-flow';
+import { findUrl } from '@/lib/links';
 
 /** `kamimobile://save?url=…` — save a link from another app or a shortcut. */
 export default function SaveScreen() {

@@ -1,6 +1,7 @@
 import { Picker, Slider, Switch } from '@expo/ui';
 
 import { ControlRow, GroupedList, InfoRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
+import { useVoices } from '@/hooks/use-voices';
 import { PAPER_TONES, paperLabel } from '@/constants/theme';
 import { FONT_SIZE, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
 import { HighlightSwatches, type HighlightColor } from '@/constants/theme';
@@ -15,6 +16,9 @@ const LINE_HEIGHTS = [
 export default function ReaderSettingsScreen() {
   const prefs = usePrefs((s) => s.prefs);
   const { setPrefs } = usePrefs.getState();
+  const { data: voices } = useVoices();
+  // A voice that was uninstalled falls back to the system default.
+  const voice = voices?.some((v) => v.id === prefs.ttsVoice) ? prefs.ttsVoice! : '';
 
   return (
     <GroupedList>
@@ -82,6 +86,19 @@ export default function ReaderSettingsScreen() {
           step={0.1}
           onValueChange={(v) => setPrefs({ ttsRate: Math.round(v * 10) / 10 })}
         />
+        {voices?.length ? (
+          <ControlRow title="Voice">
+            <Picker selectedValue={voice} onValueChange={(id) => setPrefs({ ttsVoice: id || null })}>
+              <Picker.Item label="System default" value="" />
+              {voices.map((v) => (
+                <Picker.Item key={v.id} label={v.label} value={v.id} />
+              ))}
+            </Picker>
+          </ControlRow>
+        ) : null}
+        <SectionFooter>
+          <NoteText>More voices can be downloaded in your device’s accessibility settings (Spoken Content / Text-to-speech).</NoteText>
+        </SectionFooter>
       </Section>
     </GroupedList>
   );

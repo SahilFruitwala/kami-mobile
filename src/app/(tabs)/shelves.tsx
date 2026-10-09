@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { serverReady } from '@/lib/server-ready';
 import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
+import { describeError } from '@/lib/api/errors';
 
 export default function ShelvesScreen() {
   if (!serverReady) {
@@ -83,7 +84,7 @@ function Shelves() {
           list.isPending ? (
             <Empty icon="hourglass-outline" title="Loading…" />
           ) : list.error ? (
-            <Empty icon="cloud-offline-outline" title="Could not load this shelf" hint={list.error.message} />
+            <Empty icon="cloud-offline-outline" title="Could not load this shelf" hint={describeError(list.error)} />
           ) : (
             <Empty
               icon="albums-outline"

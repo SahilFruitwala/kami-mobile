@@ -5,7 +5,7 @@ A calm read-later app built with Expo (SDK 57), Expo Router and TypeScript. See 
 ```bash
 pnpm install
 pnpm start        # then press i / a / w
-pnpm lint && npx tsc --noEmit
+pnpm lint && pnpm typecheck && pnpm test
 ```
 
 ## Status
@@ -13,8 +13,10 @@ pnpm lint && npx tsc --noEmit
 - **Onboarding & sign-in:** first-run welcome pages, then Clerk hosted sign-in / sign-up (`src/app/onboarding.tsx`, `src/app/sign-in.tsx`, guards in `src/app/_layout.tsx`). Without `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` the app runs local-only and skips sign-in.
 - **Library, Reader, Vault, Add** run on a local SQLite store (`src/lib/db/`) with an offline write queue (`src/lib/sync/`, exponential backoff, `retry-after`). Library has swipe archive / favourite, pull-to-refresh, a copied-link banner, offline banner, and Folders & tags (More tab).
 - **Reader:** the article is rendered in an Expo DOM component (`src/components/reader/reader-body.tsx`) so highlighting uses the platform's text selection — long-press a word, drag the handles, pick an ink. Highlights are quotes anchored like the web (`src/lib/reader-html.ts`).
-- **Capture:** share sheet (expo-sharing share extension / Android intent → `src/app/share.tsx`), `kamimobile://save?url=…`, single or bulk paste (≤50 links).
-- **Feeds, Shelves, Trips, Extracts** use the KAMI API with React Query. Trips includes the streaming agent chat (`src/lib/trip-chat.ts`).
+- **Capture:** share sheet (expo-sharing share extension / Android intent → `src/app/share.tsx`), `kamimobile://save?url=…`, single or bulk paste (≤50 links). Saves confirm with a toast and Undo.
+- **Offline:** article images are kept in an on-device store when an article is saved or opened (`src/lib/reader-images.ts`); link-only saves are fetched again when the connection returns.
+- **Feeds, Shelves, Trips, Extracts** use the KAMI API with React Query. Trips includes the streaming agent chat (`src/lib/trip-chat.ts`). Rate limits and features without a server key get clear messages (`src/lib/api/errors.ts`).
+- **Tests:** Jest with `jest-expo` (`src/lib/__tests__/`); CI runs typecheck, lint, tests and `expo-doctor`.
 
 The share extension and Clerk need a development build (`eas build --profile development`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env`; the API also needs the backend change in `docs/SPEC.md` §4 before it accepts bearer tokens.
 

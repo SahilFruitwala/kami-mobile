@@ -5,16 +5,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { normalizeUrl, saveLink } from '@/lib/library-actions';
+import { removeItems, saveLink, type SaveResult } from '@/lib/library-actions';
+import { usePrefs } from '@/lib/prefs';
 
 import { ThemedText } from './themed-text';
+import { showToast } from './toast';
 import { Button } from './ui';
 
-/** First http(s) link in shared text ("Look at this https://…"), or the text itself if it is a bare domain. */
-export function findUrl(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const hit = /https?:\/\/[^\s<>"']+/i.exec(text)?.[0];
-  return normalizeUrl(hit ?? text.trim());
+/** Confirm a save with a toast; Undo deletes it again (and leaves the article if we opened it). */
+export function toastSaved(res: Extract<SaveResult, { ok: true }>, opts: { opened: boolean }) {
+  if (res.existing) return showToast('Already in your library');
+  showToast(res.pending ? 'Saved — the full text follows when KAMI can fetch it' : 'Saved to your library', {
+    label: 'Undo',
+    onPress: () => {
+      if (opts.opened && router.canGoBack()) router.back();
+      void removeItems([res.id]);
+    },
+  });
 }
 
 /**
@@ -31,7 +38,11 @@ export function SaveFlow({ url }: { url: string | null | undefined }) {
     started.current = true;
     void saveLink(url).then((res) => {
       if (!res.ok) return setError(res.error);
-      router.replace({ pathname: '/article/[id]', params: { id: res.id } });
+      // "Save silently" stays in the library; otherwise open what was saved.
+      const open = usePrefs.getState().prefs.afterShare === 'open' || res.existing;
+      if (open) router.replace({ pathname: '/article/[id]', params: { id: res.id } });
+      else router.dismissTo('/');
+      toastSaved(res, { opened: open });
     });
   }, [url]);
 

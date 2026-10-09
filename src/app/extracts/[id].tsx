@@ -14,6 +14,7 @@ import { useExtractActions, useExtractResults, useExtractsOverview } from '@/hoo
 import { useTheme } from '@/hooks/use-theme';
 import type { ExtractResult, ExtractSource } from '@/lib/api/extracts';
 import { serverReady } from '@/lib/server-ready';
+import { describeError } from '@/lib/api/errors';
 
 type Actions = ReturnType<typeof useExtractActions>;
 
@@ -27,7 +28,7 @@ function Loader({ id }: { id: string }) {
   const overview = useExtractsOverview();
   const source = overview.data?.sources.find((s) => s.id === id);
   if (overview.isPending) return <Empty icon="hourglass-outline" title="Loading…" />;
-  if (overview.error) return <Empty icon="cloud-offline-outline" title="Could not load this extract" hint={overview.error.message} />;
+  if (overview.error) return <Empty icon="cloud-offline-outline" title="Could not load this extract" hint={describeError(overview.error)} />;
   if (!source) return <Empty icon="scan-outline" title="Extract not found" hint="It may have been deleted." />;
   return <Detail source={source} enabled={overview.data.enabled} refreshing={overview.isRefetching} onRefresh={() => void overview.refetch()} />;
 }

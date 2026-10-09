@@ -25,7 +25,11 @@ const absolute = (value: string, base: string) => {
   }
 };
 
-export function prepareArticle(html: string, articleUrl: string, apiOrigin: string): PreparedArticle {
+/**
+ * `nativeImages`: hand every remote image to the native side (`data-kami-src`), which serves it from
+ * the on-device image store — so pictures show offline. Otherwise only KAMI proxy images go native.
+ */
+export function prepareArticle(html: string, articleUrl: string, apiOrigin: string, nativeImages = false): PreparedArticle {
   const doc = new DOMParser().parseFromString(`<div id="kami-root">${html}</div>`, 'text/html');
   const root = doc.getElementById('kami-root');
   if (!root) return { html: '', blocks: [] };
@@ -58,7 +62,12 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
       return;
     }
     const src = absolute(raw, articleUrl);
-    if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
+    if (src && nativeImages && /^https?:/i.test(src)) {
+      // If the device can't fetch it (too large, not an image…), the page may still load it directly.
+      img.setAttribute('data-kami-src', src);
+      img.setAttribute('data-kami-direct', '');
+    }
+    else if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
     else img.remove();
   });
 

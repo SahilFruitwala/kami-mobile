@@ -15,6 +15,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -219,21 +220,23 @@ export function Sheet({
   const { height } = useWindowDimensions();
   const [mounted, setMounted] = useState(visible);
   const [progress] = useState(() => new Animated.Value(0));
+  // With Reduce Motion on, the panel fades in place instead of sliding.
+  const reduceMotion = useReducedMotion();
   if (visible && !mounted) setMounted(true);
 
   useEffect(() => {
     if (!mounted) return;
     Animated.timing(progress, {
       toValue: visible ? 1 : 0,
-      duration: visible ? 260 : 180,
+      duration: reduceMotion ? 150 : visible ? 260 : 180,
       easing: visible ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished && !visible) setMounted(false);
     });
-  }, [visible, mounted, progress]);
+  }, [visible, mounted, progress, reduceMotion]);
 
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
+  const translateY = reduceMotion ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
 
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
@@ -244,7 +247,13 @@ export function Sheet({
         <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: theme.background, borderColor: theme.border, maxHeight: height * 0.85, transform: [{ translateY }] },
+            {
+              backgroundColor: theme.background,
+              borderColor: theme.border,
+              maxHeight: height * 0.85,
+              opacity: reduceMotion ? progress : 1,
+              transform: [{ translateY }],
+            },
           ]}>
           <View style={[styles.grabber, { backgroundColor: theme.textSecondary }]} />
           <View style={styles.sheetHeader}>

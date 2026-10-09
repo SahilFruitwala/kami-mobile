@@ -25,6 +25,8 @@ type Props = {
   html: string;
   articleUrl: string;
   apiOrigin: string;
+  /** Load every image through `resolveImage` (on-device store, works offline). */
+  nativeImages: boolean;
   title: string;
   byline: string;
   highlights: PaintableHighlight[];
@@ -51,7 +53,7 @@ type Props = {
   resolveImage: (src: string) => Promise<string | null>;
 };
 
-/** Proxy images already fetched by the native side, keyed by URL (survives re-renders). */
+/** Images already handed over by the native side, keyed by URL (survives re-renders). */
 const imageCache = new Map<string, string>();
 
 /**
@@ -59,7 +61,7 @@ const imageCache = new Map<string, string>();
  * long-press a word, drag the handles, pick an ink in the native panel.
  */
 export default function ReaderBody(props: Props) {
-  const { html, articleUrl, apiOrigin, highlights, activeId, look, inks, bottomInset, speaking } = props;
+  const { html, articleUrl, apiOrigin, nativeImages, highlights, activeId, look, inks, bottomInset, speaking } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const lastQuote = useRef<string | null>(null);
@@ -70,7 +72,7 @@ export default function ReaderBody(props: Props) {
     actions.current = props;
   });
 
-  const prepared = useMemo(() => prepareArticle(html, articleUrl, apiOrigin), [html, articleUrl, apiOrigin]);
+  const prepared = useMemo(() => prepareArticle(html, articleUrl, apiOrigin, nativeImages), [html, articleUrl, apiOrigin, nativeImages]);
   // A stable object: React 19 rewrites innerHTML whenever this prop's identity changes.
   const inner = useMemo(() => ({ __html: prepared.html }), [prepared]);
   const paintKey = JSON.stringify(highlights.map((h) => [h.id, h.text, h.color]));
@@ -90,7 +92,7 @@ export default function ReaderBody(props: Props) {
     if (activeId) body.current?.querySelectorAll(`mark[data-hid="${CSS.escape(activeId)}"]`).forEach((m) => m.classList.add('active'));
   }, [activeId, paintKey, prepared]);
 
-  // Proxy images need the session token: the native side downloads them for us.
+  // Proxy images need the session token, and offline images live on the device: the native side loads them.
   useEffect(() => {
     let alive = true;
     body.current?.querySelectorAll<HTMLImageElement>('img[data-kami-src]').forEach((img) => {
@@ -98,6 +100,11 @@ export default function ReaderBody(props: Props) {
       const hit = imageCache.get(src);
       if (hit) return void (img.src = hit);
       void actions.current.resolveImage(src).then((data) => {
+        if (!data && alive && img.hasAttribute('data-kami-direct')) {
+          img.onerror = () => img.remove();
+          img.src = src;
+          return;
+        }
         if (!data) return img.remove();
         imageCache.set(src, data);
         if (alive) img.src = data;

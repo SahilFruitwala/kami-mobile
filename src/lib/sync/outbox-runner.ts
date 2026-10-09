@@ -60,7 +60,7 @@ function retryIn(ms: number) {
 }
 
 /** 2s, 4s, 8s … capped at 5 minutes. */
-const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** Math.max(0, attempts - 1));
+export const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** Math.max(0, attempts - 1));
 
 async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
   try {
@@ -115,15 +115,19 @@ export async function flushOutbox(): Promise<void> {
   }
 }
 
-/** Flush on reconnect and when the app returns to the foreground. Call once at startup; returns a cleanup fn. */
-export function startOutboxTriggers(): () => void {
+/**
+ * Flush on reconnect and when the app returns to the foreground. Call once at startup; returns a cleanup fn.
+ * `afterFlush` runs once queued writes are out (e.g. fetching the text of link-only saves).
+ */
+export function startOutboxTriggers(afterFlush?: () => Promise<void>): () => void {
+  const run = () => void flushOutbox().then(() => afterFlush?.()).catch(() => undefined);
   const net = Network.addNetworkStateListener((s) => {
-    if (s.isConnected) void flushOutbox();
+    if (s.isConnected) run();
   });
   const app = AppState.addEventListener('change', (state) => {
-    if (state === 'active') void flushOutbox();
+    if (state === 'active') run();
   });
-  void flushOutbox();
+  run();
   return () => {
     net.remove();
     app.remove();

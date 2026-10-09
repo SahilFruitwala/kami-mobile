@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
-import { findUrl } from '@/components/save-flow';
+import { toastSaved } from '@/components/save-flow';
+import { ArticleRowSkeleton } from '@/components/skeleton';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
@@ -16,7 +17,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { useSyncNow } from '@/lib/auth/session';
 import { findItemIdByUrl, type ItemSummary } from '@/lib/db/items';
 import { removeItems, saveLink, setArchived, setFavorited } from '@/lib/library-actions';
+import { findUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
+import { describeError } from '@/lib/api/errors';
 
 type View_ = 'inbox' | 'archive' | 'favorites';
 
@@ -63,7 +66,7 @@ export default function LibraryScreen() {
     try {
       await syncNow();
     } catch (e) {
-      Alert.alert('Could not refresh', e instanceof Error ? e.message : 'Check your connection and try again.');
+      Alert.alert('Could not refresh', describeError(e, 'Check your connection and try again.'));
     } finally {
       setRefreshing(false);
     }
@@ -146,7 +149,11 @@ export default function LibraryScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
         ListEmptyComponent={
           items === undefined ? (
-            <Empty icon="hourglass-outline" title={error ? 'Could not load your library' : 'Loading…'} hint={error?.message} />
+            error ? (
+              <Empty icon="alert-circle-outline" title="Could not load your library" hint={error.message} />
+            ) : (
+              <ArticleRowSkeleton />
+            )
           ) : (
             <Empty
               icon="library-outline"
@@ -254,6 +261,7 @@ function CopiedLinkBanner() {
     setDismissed(true);
     if (!res.ok) return Alert.alert('Could not save', res.error);
     router.push({ pathname: '/article/[id]', params: { id: res.id } });
+    toastSaved(res, { opened: true });
   };
 
   let host = '';

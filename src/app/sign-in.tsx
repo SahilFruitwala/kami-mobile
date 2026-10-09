@@ -11,6 +11,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
 import { usePrefs } from '@/lib/prefs';
+import { describeError } from '@/lib/api/errors';
 
 const POINTS: { icon: IconName; text: string }[] = [
   { icon: 'sync-outline', text: 'Your library, tags and highlights stay in sync with KAMI on the web.' },
@@ -35,7 +36,7 @@ export default function SignInScreen() {
       await startHostedAuth({ mode });
       // Success flips the session; the root layout routes into the app.
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not sign in. Please try again.');
+      setError(describeError(e, 'Could not sign in. Please try again.'));
     } finally {
       setBusy(null);
     }

@@ -12,6 +12,7 @@ import {
   type TripPatch,
 } from '@/lib/api/trips';
 import { serverReady } from '@/lib/server-ready';
+import { describeError } from '@/lib/api/errors';
 
 export const tripKeys = {
   list: ['trips'] as const,
@@ -19,7 +20,7 @@ export const tripKeys = {
   chat: (id: string) => ['trip-chat', id] as const,
 };
 
-const fail = (fallback: string) => (err: unknown) => Alert.alert(fallback, err instanceof Error ? err.message : undefined);
+const fail = (fallback: string) => (err: unknown) => Alert.alert(fallback, describeError(err));
 
 export const useTripsList = () => useQuery({ queryKey: tripKeys.list, queryFn: tripsApi.list, enabled: serverReady });
 

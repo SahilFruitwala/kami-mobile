@@ -250,6 +250,13 @@ export async function remapItemId(oldId: string, newId: string) {
   notifyDbChange();
 }
 
+/** Link-only saves still waiting for their article text, oldest first. */
+export async function pendingItemIds(limit: number): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM items WHERE pending = 1 ORDER BY saved_at ASC LIMIT ?', limit);
+  return rows.map((r) => r.id);
+}
+
 export async function findItemIdByUrl(url: string): Promise<string | null> {
   const db = await getDb();
   const r = await db.getFirstAsync<{ id: string }>('SELECT id FROM items WHERE url = ? OR canonical_url = ? LIMIT 1', url, url);

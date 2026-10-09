@@ -12,6 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { TripSummary } from '@/lib/api/trips';
 import { serverReady } from '@/lib/server-ready';
 import { formatRange } from '@/lib/trip-days';
+import { describeError } from '@/lib/api/errors';
 
 export default function TripsScreen() {
   const [creating, setCreating] = useState(false);
@@ -40,7 +41,7 @@ function Trips({ onNew }: { onNew: () => void }) {
         list.isPending ? (
           <Empty icon="hourglass-outline" title="Loading…" />
         ) : list.error ? (
-          <Empty icon="cloud-offline-outline" title="Could not load your trips" hint={list.error.message} />
+          <Empty icon="cloud-offline-outline" title="Could not load your trips" hint={describeError(list.error)} />
         ) : (
           <View style={styles.grow}>
             <Empty

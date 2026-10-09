@@ -4,10 +4,11 @@ import type { ItemStatus, ShelfTab } from '@/lib/api/types';
 import { statusLabels } from '@/lib/shelves';
 
 import { useShelfMutations } from './use-shelves';
+import { describeError } from '@/lib/api/errors';
 
 export type ActionItem = { id: string; title: string; status: ItemStatus; episodesWatched?: number | null };
 
-const fail = (e: unknown) => Alert.alert('Could not update', e instanceof Error ? e.message : 'Check your connection and try again.');
+const fail = (e: unknown) => Alert.alert('Could not update', describeError(e, 'Check your connection and try again.'));
 
 /** Mark done / back to-try / start / drop / remove for one shelf item (web `useShelfItemActions`). */
 export function useShelfItemActions(tab: ShelfTab, item: ActionItem | null | undefined) {
