@@ -7,6 +7,7 @@ import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSh
 
 import { ArticleRow } from '@/components/article-row';
 import { toastSaved } from '@/components/save-flow';
+import { ArticleRowSkeleton } from '@/components/skeleton';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
@@ -148,7 +149,11 @@ export default function LibraryScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
         ListEmptyComponent={
           items === undefined ? (
-            <Empty icon="hourglass-outline" title={error ? 'Could not load your library' : 'Loading…'} hint={error?.message} />
+            error ? (
+              <Empty icon="alert-circle-outline" title="Could not load your library" hint={error.message} />
+            ) : (
+              <ArticleRowSkeleton />
+            )
           ) : (
             <Empty
               icon="library-outline"
