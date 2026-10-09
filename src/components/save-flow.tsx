@@ -41,7 +41,7 @@ export function SaveFlow({ url }: { url: string | null | undefined }) {
       // "Save silently" stays in the library; otherwise open what was saved.
       const open = usePrefs.getState().prefs.afterShare === 'open' || res.existing;
       if (open) router.replace({ pathname: '/article/[id]', params: { id: res.id } });
-      else router.replace('/');
+      else router.dismissTo('/');
       toastSaved(res, { opened: open });
     });
   }, [url]);

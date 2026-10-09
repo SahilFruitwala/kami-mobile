@@ -100,6 +100,11 @@ export default function ReaderBody(props: Props) {
       const hit = imageCache.get(src);
       if (hit) return void (img.src = hit);
       void actions.current.resolveImage(src).then((data) => {
+        if (!data && alive && img.hasAttribute('data-kami-direct')) {
+          img.onerror = () => img.remove();
+          img.src = src;
+          return;
+        }
         if (!data) return img.remove();
         imageCache.set(src, data);
         if (alive) img.src = data;

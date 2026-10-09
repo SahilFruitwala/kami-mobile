@@ -62,7 +62,11 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
       return;
     }
     const src = absolute(raw, articleUrl);
-    if (src && nativeImages && /^https?:/i.test(src)) img.setAttribute('data-kami-src', src);
+    if (src && nativeImages && /^https?:/i.test(src)) {
+      // If the device can't fetch it (too large, not an image…), the page may still load it directly.
+      img.setAttribute('data-kami-src', src);
+      img.setAttribute('data-kami-direct', '');
+    }
     else if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
     else img.remove();
   });
