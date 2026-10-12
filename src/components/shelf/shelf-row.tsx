@@ -1,8 +1,9 @@
 import { memo, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, FadeIn, SlideInRight, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { ShelfColors, type Family } from '@/constants/shelf';
+import { MaxContentWidth } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { SpineFace } from './faces';
@@ -118,6 +119,7 @@ export function ShelfRow({
         <View style={[styles.plank, { backgroundColor: c.plank }]}>
           <View style={[styles.plankTop, { backgroundColor: c.plankTop }]} />
         </View>
+        {group.label ? (
         <View style={styles.labelRow}>
           <View style={[styles.groupLabel, { borderColor: theme.border }]}>
             <View style={[styles.swatch, { backgroundColor: group.family.mid }]} />
@@ -125,6 +127,7 @@ export function ShelfRow({
             <Text style={[styles.groupCount, { color: theme.textSecondary }]}>{group.volumes.length}</Text>
           </View>
         </View>
+        ) : null}
       </ScrollView>
       {peek || hint ? (
         <Text numberOfLines={1} style={[styles.hint, { color: peek ? theme.text : theme.textSecondary }]}>
@@ -133,6 +136,31 @@ export function ShelfRow({
       ) : null}
     </View>
   );
+}
+
+const SPINE_GAP = 1.5;
+const SIDE = 16;
+/** Bookend plus breathing room at the end of every row. */
+const END = 18 + 4 + 14;
+
+/** Fill each shelf left to right until the next spine would not fit, then start the next one. */
+function flow(volumes: Volume[], width: number): ShelfGroup[] {
+  const room = width - SIDE * 2 - END;
+  const rows: ShelfGroup[] = [];
+  let cur: Volume[] = [];
+  let used = 0;
+  for (const v of volumes) {
+    const w = spineLook(v).width + SPINE_GAP;
+    if (cur.length && used + w > room) {
+      rows.push({ key: `row-${rows.length}`, label: '', family: cur[0].family, volumes: cur });
+      cur = [];
+      used = 0;
+    }
+    cur.push(v);
+    used += w;
+  }
+  if (cur.length) rows.push({ key: `row-${rows.length}`, label: '', family: cur[0].family, volumes: cur });
+  return rows;
 }
 
 /** A wall of shelves. Rows re-mount (and ripple in again) when `animKey` changes. */
@@ -144,8 +172,11 @@ export function ShelfWall({
   header,
   empty,
   refreshControl,
+  wrap,
 }: {
   groups: ShelfGroup[];
+  /** Ignore the groups' shelves and flow every volume across as many shelves as the screen needs. */
+  wrap?: boolean;
   animKey: string;
   pulledId: string | null;
   onPull: (p: Omit<Pulled, 'photo' | 'plate'>) => void;
@@ -153,18 +184,21 @@ export function ShelfWall({
   empty?: ReactElement | null;
   refreshControl?: ReactElement<any>;
 }) {
-  const single = groups.length === 1;
+  const { width } = useWindowDimensions();
+  // Wrapped: everything stands on one run of shelves; a row is full when the next spine would not fit.
+  const rows = useMemo(() => (wrap ? flow(groups.flatMap((g) => g.volumes), Math.min(width, MaxContentWidth)) : groups), [groups, wrap, width]);
+  const single = rows.length === 1;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       refreshControl={refreshControl}
-      contentContainerStyle={groups.length ? styles.wall : styles.grow}>
+      contentContainerStyle={rows.length ? styles.wall : styles.grow}>
       {header}
-      {groups.length
-        ? groups.map((g, i) => (
+      {rows.length
+        ? rows.map((g, i) => (
             <ShelfRow
-              key={`${animKey}:${g.key}`}
+              key={wrap ? `${animKey}:${i}` : `${animKey}:${g.key}`}
               group={g}
               pulledId={pulledId}
               onPull={onPull}

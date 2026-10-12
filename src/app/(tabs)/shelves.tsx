@@ -30,13 +30,15 @@ export default function ShelvesScreen() {
 }
 
 function Shelves() {
+  const layout = usePrefs((s) => s.prefs.shelvesView);
+  const setPrefs = usePrefs((s) => s.setPrefs);
   const [tab, setTab] = useState<ShelfTab>('movie');
-  const [status, setStatus] = useState<ItemStatus | null>(defaultStatus('movie'));
+  // The shelf shows everything together; the list opens on what's next / underway.
+  const opening = (t: ShelfTab) => (layout === 'shelf' ? null : defaultStatus(t));
+  const [status, setStatus] = useState<ItemStatus | null>(opening('movie'));
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
 
-  const layout = usePrefs((s) => s.prefs.shelvesView);
-  const setPrefs = usePrefs((s) => s.setPrefs);
   const media = tab === 'wishlist' ? null : tab;
   const shelf = layout === 'shelf' && media !== null;
   const counts = useShelfCounts();
@@ -46,7 +48,7 @@ function Shelves() {
 
   const switchTab = (t: ShelfTab) => {
     setTab(t);
-    setStatus(defaultStatus(t));
+    setStatus(opening(t));
   };
 
   const refresh = () => {
@@ -90,7 +92,10 @@ function Shelves() {
         })}
       </ChipRow>
       <View style={[styles.search, styles.controls]}>
-        {media ? <Segmented options={VIEW_OPTIONS} value={layout} onChange={(v) => setPrefs({ shelvesView: v })} /> : null}
+        {media ? <Segmented options={VIEW_OPTIONS} value={layout} onChange={(v) => {
+            setPrefs({ shelvesView: v });
+            setStatus(v === 'shelf' ? null : defaultStatus(tab));
+          }} /> : null}
         <Field placeholder={`Search ${label.toLowerCase()}`} value={query} onChangeText={setQuery} clearButtonMode="while-editing" returnKeyType="search" />
       </View>
       <ChipRow>
@@ -103,7 +108,6 @@ function Shelves() {
         <MediaShelf
           tab={media}
           items={items}
-          status={status}
           animKey={`${tab}|${status}|${q}`}
           empty={emptyState}
           refreshControl={refreshControl}

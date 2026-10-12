@@ -176,7 +176,6 @@ export default function LibraryScreen() {
       {shelf ? (
         <LibraryShelf
           items={items ?? []}
-          tag={tag}
           animKey={`${view}|${folderId}|${tag}`}
           header={<Stats items={items} />}
           empty={emptyState}

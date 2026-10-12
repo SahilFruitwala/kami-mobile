@@ -69,10 +69,10 @@ Pushed screens (no tab bar): Reader, Shelf item detail, Trip board (+ agent chat
 
 ## 5. Key screens
 
-1. **Library** — large title, Shelf / List switch (remembered), stats line, search field, filter chips (Inbox · Archive · Favorites · folders · tags), a shelf per tag (an article stands under its first tag; untagged last) or, in List, rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.
+1. **Library** — large title, Shelf / List switch (remembered), stats line, search field, filter chips (Inbox · Archive · Favorites · folders · tags), one run of shelves that fills each row and wraps to the next by screen width (spines coloured by first tag; tag chips filter) or, in List, rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.
 2. **Reader** — chrome hides on scroll; top bar (back, progress, actions menu); bottom bar (preferences `Aa`, TTS, highlights list). Text selection shows a three-ink popover. Tapping a highlight opens a note sheet. End-of-article card: Archive · Favourite · Tag · Open original.
 3. **Feeds** — feed filter header, entry cards with excerpt and image, unread dot, per-feed error badge, "Add feed" and newsletter address in the header menu.
-4. **Shelves** — chips for the four kinds, Shelf / List switch, status filter; on Shelf, one shelf per status (VHS tapes, DVDs, books; wishlist stays a list); detail page with hero image, status actions, notes, episode tracker or page progress, "Where to watch".
+4. **Shelves** — chips for the four kinds, Shelf / List switch, status filter; on Shelf, everything together on wrapping shelves (VHS tapes, DVDs, books; wishlist stays a list), opening onto the poster sleeve beside the cassette / disc; detail page with hero image, status actions, notes, episode tracker or page progress, "Where to watch".
 5. **Vault** — highlights grouped by article, ink filter, search, swipe to delete (with undo).
 6. **Trips** — card list; board with Details / Hotels / Itinerary segments and a floating Agent button opening the chat as a sheet that streams replies and shows tool-status chips.
 7. **Extracts** — source cards with question, last-run status; pending result card with Accept / Discard.

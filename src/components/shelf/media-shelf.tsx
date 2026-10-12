@@ -15,8 +15,7 @@ export type MediaTab = 'movie' | 'tv' | 'book';
 /** Movies are VHS tapes, series are DVD box sets, books are books. */
 export const MEDIUM: Record<MediaTab, Medium> = { movie: 'vhs', tv: 'dvd', book: 'book' };
 
-const ORDER: ItemStatus[] = ['in_progress', 'to_try', 'done', 'abandoned'];
-/** Books sit on one colour per shelf, like a topic; tapes and discs each keep their own sleeve. */
+/** Book spines take a colour from their status, so one shelf still reads as reading / to read / read. */
 const STATUS_FAMILY: Record<ItemStatus, Family> = { in_progress: Families[3], to_try: Families[0], done: Families[6], abandoned: Families[8] };
 
 function toVolume(tab: MediaTab, c: ShelfCard): Volume {
@@ -36,22 +35,9 @@ function toVolume(tab: MediaTab, c: ShelfCard): Volume {
   };
 }
 
-function group(tab: MediaTab, items: ShelfCard[], status: ItemStatus | null): ShelfGroup[] {
-  const statuses = status ? [status] : ORDER;
-  return statuses
-    .map((st) => ({
-      key: st,
-      label: statusText(tab, st),
-      family: STATUS_FAMILY[st],
-      volumes: items.filter((c) => c.status === st).map((c) => toVolume(tab, c)),
-    }))
-    .filter((g) => g.volumes.length);
-}
-
 export function MediaShelf({
   tab,
   items,
-  status,
   animKey,
   header,
   empty,
@@ -59,13 +45,15 @@ export function MediaShelf({
 }: {
   tab: MediaTab;
   items: ShelfCard[];
-  status: ItemStatus | null;
   animKey: string;
   header?: ReactElement | null;
   empty?: ReactElement | null;
   refreshControl?: ReactElement<any>;
 }) {
-  const groups = useMemo(() => group(tab, items, status), [tab, items, status]);
+  const groups = useMemo<ShelfGroup[]>(
+    () => (items.length ? [{ key: 'all', label: '', family: STATUS_FAMILY.to_try, volumes: items.map((c) => toVolume(tab, c)) }] : []),
+    [tab, items],
+  );
   const byId = useMemo(() => new Map(items.map((c) => [c.id, c])), [items]);
   const [pulled, setPulled] = useState<Pulled | null>(null);
 
@@ -77,6 +65,7 @@ export function MediaShelf({
   return (
     <>
       <ShelfWall
+        wrap
         groups={groups}
         animKey={animKey}
         pulledId={pulled?.volume.id ?? null}

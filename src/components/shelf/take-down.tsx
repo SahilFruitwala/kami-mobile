@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Image } from 'expo-image';
 import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -182,14 +183,36 @@ function Stage({ pulled, onDone, renderPage }: { pulled: Pulled; onDone: () => v
   const contentStyle = useAnimatedStyle(() => ({ opacity: content.get() }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.get() * (1 - Motion.dimTo) + solid.get() * Motion.dimTo }));
 
-  const art =
-    volume.medium === 'vhs' ? (
-      <Cassette volume={volume} width={W - 48} fast={busy} />
-    ) : volume.medium === 'dvd' ? (
-      <Disc volume={volume} size={Math.min(W * 0.62, 220)} fast={busy} />
-    ) : (
-      <Bookplate volume={volume} width={Math.min(W * 0.72, 250)} number={pulled.plate?.number ?? 1} shelved={pulled.plate?.shelved ?? null} />
-    );
+  // Tapes and discs: the poster sleeve is propped up, with the cassette / disc sliding out beside it.
+  const artW = W - 40;
+  const posterW = artW * 0.42;
+  const posterH = posterW * 1.5;
+  const sleeve = volume.medium !== 'book' && volume.imageUrl;
+  const poster = (
+    <View style={[styles.poster, { width: posterW, height: posterH }]}>
+      <Image source={volume.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityLabel={`Cover of ${volume.title}`} />
+    </View>
+  );
+  const art = sleeve ? (
+    <View style={{ width: artW, height: posterH }}>
+      {volume.medium === 'dvd' ? (
+        <View style={{ position: 'absolute', right: 0, top: (posterH - artW * 0.62) / 2 }}>
+          <Disc volume={volume} size={artW * 0.62} fast={busy} />
+        </View>
+      ) : (
+        <View style={{ position: 'absolute', right: 0, top: (posterH - artW * 0.64 * 0.56) / 2 }}>
+          <Cassette volume={volume} width={artW * 0.64} fast={busy} />
+        </View>
+      )}
+      <View style={{ transform: [{ rotate: '-3deg' }] }}>{poster}</View>
+    </View>
+  ) : volume.medium === 'vhs' ? (
+    <Cassette volume={volume} width={W - 48} fast={busy} />
+  ) : volume.medium === 'dvd' ? (
+    <Disc volume={volume} size={Math.min(W * 0.62, 220)} fast={busy} />
+  ) : (
+    <Bookplate volume={volume} width={Math.min(W * 0.72, 250)} number={pulled.plate?.number ?? 1} shelved={pulled.plate?.shelved ?? null} />
+  );
   const tray = volume.medium === 'vhs' ? styles.vhsTray : volume.medium === 'dvd' ? styles.dvdTray : [styles.bookPage, { borderColor: volume.family.dark }];
 
   return (
@@ -248,5 +271,6 @@ const styles = StyleSheet.create({
   dvdTray: { backgroundColor: '#151820', borderRadius: 5, overflow: 'hidden', boxShadow: '0 30px 60px -20px rgba(0,0,0,0.5)' },
   pageContent: { padding: 20, gap: 18, flexGrow: 1 },
   art: { alignItems: 'center', minHeight: 40 },
+  poster: { borderRadius: 3, overflow: 'hidden', backgroundColor: '#2A2A30', boxShadow: '0 8px 18px rgba(0,0,0,0.45)' },
   insert: { backgroundColor: '#FBFAF6', borderRadius: 3, padding: 16 },
 });

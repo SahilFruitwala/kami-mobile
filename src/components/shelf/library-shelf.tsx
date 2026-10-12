@@ -11,8 +11,6 @@ import { ShelfWall, type ShelfGroup } from './shelf-row';
 import { TakeDown, type PageApi, type Pulled } from './take-down';
 import type { Volume } from './volume';
 
-const UNTAGGED = 'Untagged';
-
 const shelvedOn = (ts: number) => new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 function toVolume(a: ItemSummary, tag: string | null): Volume {
@@ -32,45 +30,24 @@ function toVolume(a: ItemSummary, tag: string | null): Volume {
   };
 }
 
-/** One shelf per tag (each article stands under its first tag), biggest first, untagged last. */
-function groupByTag(items: ItemSummary[], only: string | null): ShelfGroup[] {
-  if (only) {
-    return items.length ? [{ key: only, label: only, family: familyFor(only), volumes: items.map((a) => toVolume(a, only)) }] : [];
-  }
-  const map = new Map<string, { label: string; items: ItemSummary[] }>();
-  for (const a of items) {
-    const tag = a.tags[0] ?? null;
-    const key = tag ? tag.toLowerCase() : '';
-    const g = map.get(key) ?? { label: tag ?? UNTAGGED, items: [] };
-    g.items.push(a);
-    map.set(key, g);
-  }
-  return [...map.entries()]
-    .sort(([ka, a], [kb, b]) => (ka === '' ? 1 : kb === '' ? -1 : b.items.length - a.items.length || a.label.localeCompare(b.label)))
-    .map(([key, g]) => ({
-      key: key || UNTAGGED,
-      label: g.label,
-      family: familyFor(key || null),
-      volumes: g.items.map((a) => toVolume(a, key ? g.label : null)),
-    }));
-}
-
 export function LibraryShelf({
   items,
-  tag,
   animKey,
   header,
   empty,
   refreshControl,
 }: {
   items: ItemSummary[];
-  tag: string | null;
   animKey: string;
   header?: ReactElement | null;
   empty?: ReactElement | null;
   refreshControl?: ReactElement<any>;
 }) {
-  const groups = useMemo(() => groupByTag(items, tag), [items, tag]);
+  // Everything on one run of shelves; each spine keeps the colour of its first tag.
+  const groups = useMemo<ShelfGroup[]>(
+    () => (items.length ? [{ key: 'all', label: '', family: familyFor(null), volumes: items.map((a) => toVolume(a, a.tags[0] ?? null)) }] : []),
+    [items],
+  );
   const [pulled, setPulled] = useState<Pulled | null>(null);
   const byId = useMemo(() => new Map(items.map((a) => [a.id, a])), [items]);
 
@@ -81,7 +58,7 @@ export function LibraryShelf({
 
   return (
     <>
-      <ShelfWall groups={groups} animKey={animKey} pulledId={pulled?.volume.id ?? null} onPull={pull} header={header} empty={empty} refreshControl={refreshControl} />
+      <ShelfWall wrap groups={groups} animKey={animKey} pulledId={pulled?.volume.id ?? null} onPull={pull} header={header} empty={empty} refreshControl={refreshControl} />
       <TakeDown
         pulled={pulled}
         onDone={() => setPulled(null)}
