@@ -8,6 +8,7 @@ import type { HighlightColorId } from '@/lib/api/types';
 import { storage } from './storage';
 
 export type ThemePref = 'system' | 'light' | 'dark';
+export type ShelfView = 'shelf' | 'list';
 
 /** Reader typefaces (system font stacks — nothing to download). */
 export const READER_FONTS = {
@@ -42,6 +43,10 @@ export type Prefs = {
   ink: HighlightColorId;
   /** The welcome pages have been seen on this device. */
   onboarded: boolean;
+  /** Library tab: spines on a shelf, or the plain list. */
+  libraryView: ShelfView;
+  /** Shelves tab (movies, series, books): tapes, discs and spines, or the plain list. */
+  shelvesView: ShelfView;
 };
 
 export const FONT_SIZE = { min: 14, max: 30 } as const;
@@ -61,6 +66,8 @@ const defaults: Prefs = {
   offlineImages: true,
   ink: 'vermilion',
   onboarded: false,
+  libraryView: 'shelf',
+  shelvesView: 'shelf',
 };
 
 function applyTheme(pref: ThemePref) {

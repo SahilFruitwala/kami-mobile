@@ -63,15 +63,16 @@ Pushed screens (no tab bar): Reader, Shelf item detail, Trip board (+ agent chat
 - Warm paper neutrals; the reader follows its **paper tone** (pale / aged / sumi) independently of the app theme (see `ThemeOverride` in `src/hooks/use-theme.ts`). Tokens live in `src/constants/theme.ts`; no hard-coded colours, spacing or font sizes in screens.
 - Highlight inks match the web: **vermilion, bamboo, sumi**.
 - Typography: serif for reading (Newsreader / Literata / Source Serif), a quiet sans (Atkinson / Figtree) for UI and as a reader option. Ship the font files; don't rely on system fallbacks.
-- Motion: short fades and sheet transitions only (Reanimated); no bouncing, confetti or streak UI. Respect reduced-motion.
+- Motion: short fades and sheet transitions only (Reanimated); no bouncing, confetti or streak UI. Respect reduced-motion. The one exception is the **shelf** (below): "the object moves, the world fades" — the thing taken off the shelf gets real 3D motion, everything around it only changes opacity.
+- **Shelves as objects.** Library articles and Shelves books are book spines; movies are VHS clamshells; series are slim DVD cases. Tapping one lifts it, turns it to its cover while it flies to the centre, and swings the case open onto a details page (bookplate / cassette / spinning disc); "Put it back" reverses it and drops it into the gap it left. Colour lives in the spines (per-tag families in `src/constants/shelf.ts`); chrome stays neutral. Components: `src/components/shelf/`. With reduce motion on, all of it becomes a 150 ms cross-fade.
 - Iconography: SF Symbols on iOS, Ionicons fallback elsewhere; 44 pt touch targets.
 
 ## 5. Key screens
 
-1. **Library** — large title, search field, filter chips (Inbox · Archive · Favorites · folders · tags), rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.
+1. **Library** — large title, Shelf / List switch (remembered), stats line, search field, filter chips (Inbox · Archive · Favorites · folders · tags), a shelf per tag (an article stands under its first tag; untagged last) or, in List, rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.
 2. **Reader** — chrome hides on scroll; top bar (back, progress, actions menu); bottom bar (preferences `Aa`, TTS, highlights list). Text selection shows a three-ink popover. Tapping a highlight opens a note sheet. End-of-article card: Archive · Favourite · Tag · Open original.
 3. **Feeds** — feed filter header, entry cards with excerpt and image, unread dot, per-feed error badge, "Add feed" and newsletter address in the header menu.
-4. **Shelves** — segmented control over four kinds, poster/cover grid, status filter; detail page with hero image, status actions, notes, episode tracker or page progress, "Where to watch".
+4. **Shelves** — chips for the four kinds, Shelf / List switch, status filter; on Shelf, one shelf per status (VHS tapes, DVDs, books; wishlist stays a list); detail page with hero image, status actions, notes, episode tracker or page progress, "Where to watch".
 5. **Vault** — highlights grouped by article, ink filter, search, swipe to delete (with undo).
 6. **Trips** — card list; board with Details / Hotels / Itinerary segments and a floating Agent button opening the chat as a sheet that streams replies and shows tool-status chips.
 7. **Extracts** — source cards with question, last-run status; pending result card with Accept / Discard.

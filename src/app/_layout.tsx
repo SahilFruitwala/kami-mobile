@@ -22,6 +22,9 @@ void SplashScreen.preventAutoHideAsync();
 /** Pushed screens with a native header (the tabs and reader draw their own). */
 const pushed = { headerShown: true, headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' } as const;
 
+const fromShelf = ({ route }: { route: { params?: object } }) =>
+  (route.params as { via?: string } | undefined)?.via === 'shelf' ? ({ animation: 'fade' } as const) : {};
+
 export default function RootLayout() {
   useEffect(() => {
     if (!authEnabled) void seedDevData();
@@ -73,8 +76,9 @@ function RootNavigator() {
 
       <Stack.Protected guard={onboarded && signedIn}>
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-        <Stack.Screen name="article/[id]" />
-        <Stack.Screen name="shelves/[kind]/[id]" />
+        {/* Leaving a shelf, the book has already dissolved: the next page fades in under it. */}
+        <Stack.Screen name="article/[id]" options={fromShelf} />
+        <Stack.Screen name="shelves/[kind]/[id]" options={fromShelf} />
         <Stack.Screen name="shelves/add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
