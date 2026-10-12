@@ -8,9 +8,12 @@ import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSh
 import { ArticleRow } from '@/components/article-row';
 import { toastSaved } from '@/components/save-flow';
 import { ArticleRowSkeleton } from '@/components/skeleton';
+import { LibraryShelf } from '@/components/shelf/library-shelf';
+import { Segmented, VIEW_OPTIONS } from '@/components/shelf/segmented';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
+import { familyFor } from '@/constants/shelf';
 import { Spacing } from '@/constants/theme';
 import { useFolders, useItems, usePendingWrites, useTags } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
@@ -38,7 +41,10 @@ export default function LibraryScreen() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const selecting = selected.length > 0;
+  const layout = usePrefs((s) => s.prefs.libraryView);
+  const setPrefs = usePrefs((s) => s.setPrefs);
+  const shelf = layout === 'shelf';
+  const selecting = !shelf && selected.length > 0;
 
   // Opened from Folders & tags with a filter.
   const [applied, setApplied] = useState<string | null>(null);
@@ -86,6 +92,19 @@ export default function LibraryScreen() {
     ]);
 
   const filtered = !!(query || tag || folderId);
+  const emptyState = items === undefined ? (
+      error ? (
+        <Empty icon="alert-circle-outline" title="Could not load your library" hint={error.message} />
+      ) : (
+        <ArticleRowSkeleton />
+      )
+    ) : (
+      <Empty
+        icon="library-outline"
+        title={filtered ? 'No matches' : view === 'inbox' ? 'Nothing here yet' : view === 'archive' ? 'Nothing archived' : 'No favorites yet'}
+        hint={filtered ? 'Try a different search or filter.' : 'Tap + or share a link to KAMI. Everything you save is readable offline.'}
+      />
+    );
 
   return (
     <Screen
@@ -116,7 +135,15 @@ export default function LibraryScreen() {
           <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
         )
       }>
-      <View style={styles.pad}>
+      <View style={[styles.pad, styles.controls]}>
+        <Segmented
+          options={VIEW_OPTIONS}
+          value={layout}
+          onChange={(v) => {
+            done();
+            setPrefs({ libraryView: v });
+          }}
+        />
         <Field placeholder="Search saved articles" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
       </View>
       <ChipRow>
@@ -127,7 +154,13 @@ export default function LibraryScreen() {
           <Chip key={f.id} label={f.name} selected={folderId === f.id} onPress={() => setFolderId(folderId === f.id ? null : f.id)} />
         ))}
         {(tags ?? []).map((t) => (
-          <Chip key={t.tag} label={`#${t.tag}`} selected={tag?.toLowerCase() === t.tag.toLowerCase()} onPress={() => setTag(tag === t.tag ? null : t.tag)} />
+          <Chip
+            key={t.tag}
+            label={`#${t.tag}`}
+            tint={shelf ? familyFor(t.tag).dark : undefined}
+            selected={tag?.toLowerCase() === t.tag.toLowerCase()}
+            onPress={() => setTag(tag === t.tag ? null : t.tag)}
+          />
         ))}
       </ChipRow>
       {offline ? (
@@ -140,38 +173,34 @@ export default function LibraryScreen() {
         </View>
       ) : null}
       {selecting ? null : <CopiedLinkBanner />}
-      <FlatList
-        data={items ?? []}
-        keyExtractor={(a) => a.id}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={items?.length ? undefined : styles.grow}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
-        ListEmptyComponent={
-          items === undefined ? (
-            error ? (
-              <Empty icon="alert-circle-outline" title="Could not load your library" hint={error.message} />
-            ) : (
-              <ArticleRowSkeleton />
-            )
-          ) : (
-            <Empty
-              icon="library-outline"
-              title={filtered ? 'No matches' : view === 'inbox' ? 'Nothing here yet' : view === 'archive' ? 'Nothing archived' : 'No favorites yet'}
-              hint={filtered ? 'Try a different search or filter.' : 'Tap + or share a link to KAMI. Everything you save is readable offline.'}
+      {shelf ? (
+        <LibraryShelf
+          items={items ?? []}
+          animKey={`${view}|${folderId}|${tag}`}
+          header={<Stats items={items} />}
+          empty={emptyState}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
+        />
+      ) : (
+        <FlatList
+          data={items ?? []}
+          keyExtractor={(a) => a.id}
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={items?.length ? undefined : styles.grow}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
+          ListEmptyComponent={emptyState}
+          renderItem={({ item }) => (
+            <Row
+              item={item}
+              selecting={selecting}
+              selected={selected.includes(item.id)}
+              onPress={() => (selecting ? toggle(item.id) : router.push({ pathname: '/article/[id]', params: { id: item.id } }))}
+              onLongPress={() => toggle(item.id)}
             />
-          )
-        }
-        renderItem={({ item }) => (
-          <Row
-            item={item}
-            selecting={selecting}
-            selected={selected.includes(item.id)}
-            onPress={() => (selecting ? toggle(item.id) : router.push({ pathname: '/article/[id]', params: { id: item.id } }))}
-            onLongPress={() => toggle(item.id)}
-          />
-        )}
-      />
+          )}
+        />
+      )}
     </Screen>
   );
 }
@@ -202,6 +231,30 @@ function Row({ item, selecting, selected, onPress, onLongPress }: { item: ItemSu
         <ArticleRow article={item} selecting={selecting} selected={selected} onPress={unlessSwiped(onPress)} onLongPress={unlessSwiped(onLongPress)} />
       </View>
     </SwipeRow>
+  );
+}
+
+/** "101 articles · 10 tags · 35 h of reading · 7 favorites" — numbers in ink, labels muted. */
+function Stats({ items }: { items: ItemSummary[] | undefined }) {
+  if (!items?.length) return null;
+  const minutes = items.reduce((n, a) => n + Math.max(1, a.readingMinutes), 0);
+  const tags = new Set(items.flatMap((a) => a.tags.map((t) => t.toLowerCase()))).size;
+  const faves = items.filter((a) => a.favorited).length;
+  const parts: [number | string, string][] = [
+    [items.length, items.length === 1 ? 'article' : 'articles'],
+    [tags, tags === 1 ? 'tag' : 'tags'],
+    [minutes >= 120 ? Math.round(minutes / 60) : minutes, minutes >= 120 ? 'h of reading' : 'min of reading'],
+    ...(faves ? ([[faves, faves === 1 ? 'favorite' : 'favorites']] as [number, string][]) : []),
+  ];
+  return (
+    <ThemedText type="small" style={styles.stats}>
+      {parts.map(([n, label], i) => (
+        <ThemedText key={label} type="small" themeColor="textSecondary">
+          {i ? '  ·  ' : ''}
+          <ThemedText type="smallBold">{n}</ThemedText> {label}
+        </ThemedText>
+      ))}
+    </ThemedText>
   );
 }
 
@@ -293,6 +346,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   grow: { flexGrow: 1 },
   pad: { paddingHorizontal: Spacing.three },
+  controls: { gap: Spacing.two },
+  stats: { paddingHorizontal: Spacing.three, paddingTop: Spacing.one },
   notice: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.one },
   banner: {
     flexDirection: 'row',

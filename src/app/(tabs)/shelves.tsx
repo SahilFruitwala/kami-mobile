@@ -1,8 +1,10 @@
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Cover } from '@/components/cover';
+import { MediaShelf } from '@/components/shelf/media-shelf';
+import { Segmented, VIEW_OPTIONS } from '@/components/shelf/segmented';
 import { ThemedText } from '@/components/themed-text';
 import { Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -14,6 +16,7 @@ import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { serverReady } from '@/lib/server-ready';
 import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
 import { describeError } from '@/lib/api/errors';
+import { usePrefs } from '@/lib/prefs';
 
 export default function ShelvesScreen() {
   if (!serverReady) {
@@ -27,11 +30,17 @@ export default function ShelvesScreen() {
 }
 
 function Shelves() {
+  const layout = usePrefs((s) => s.prefs.shelvesView);
+  const setPrefs = usePrefs((s) => s.setPrefs);
   const [tab, setTab] = useState<ShelfTab>('movie');
-  const [status, setStatus] = useState<ItemStatus | null>(defaultStatus('movie'));
+  // The shelf shows everything together; the list opens on what's next / underway.
+  const opening = (t: ShelfTab) => (layout === 'shelf' ? null : defaultStatus(t));
+  const [status, setStatus] = useState<ItemStatus | null>(opening('movie'));
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
 
+  const media = tab === 'wishlist' ? null : tab;
+  const shelf = layout === 'shelf' && media !== null;
   const counts = useShelfCounts();
   const list = useShelfItems(tab, status, q);
   const items = list.data?.pages.flat() ?? [];
@@ -39,13 +48,32 @@ function Shelves() {
 
   const switchTab = (t: ShelfTab) => {
     setTab(t);
-    setStatus(defaultStatus(t));
+    setStatus(opening(t));
   };
 
   const refresh = () => {
     void counts.refetch();
     void list.refetch();
   };
+
+  const more = () => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage();
+  // Shelf rows scroll sideways, so there is no "end of list" to page on: bring in the whole collection.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+  useEffect(() => {
+    if (shelf && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [shelf, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const refreshControl = <RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={refresh} />;
+  const emptyState = list.isPending ? (
+      <Empty icon="hourglass-outline" title="Loading…" />
+    ) : list.error ? (
+      <Empty icon="cloud-offline-outline" title="Could not load this shelf" hint={describeError(list.error)} />
+    ) : (
+      <Empty
+        icon="albums-outline"
+        title={q || status ? 'No matches' : 'Empty shelf'}
+        hint={q || status ? 'Try a different search or filter.' : 'Tap + to look something up and add it.'}
+      />
+    );
 
   return (
     <Screen
@@ -63,7 +91,11 @@ function Shelves() {
           return <Chip key={t.tab} label={n == null ? t.label : `${t.label} · ${n}`} selected={tab === t.tab} onPress={() => switchTab(t.tab)} />;
         })}
       </ChipRow>
-      <View style={styles.search}>
+      <View style={[styles.search, styles.controls]}>
+        {media ? <Segmented options={VIEW_OPTIONS} value={layout} onChange={(v) => {
+            setPrefs({ shelvesView: v });
+            setStatus(v === 'shelf' ? null : defaultStatus(tab));
+          }} /> : null}
         <Field placeholder={`Search ${label.toLowerCase()}`} value={query} onChangeText={setQuery} clearButtonMode="while-editing" returnKeyType="search" />
       </View>
       <ChipRow>
@@ -72,29 +104,27 @@ function Shelves() {
           <Chip key={s} label={statusText(tab, s)} selected={status === s} onPress={() => setStatus(status === s ? null : s)} />
         ))}
       </ChipRow>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={items.length ? undefined : styles.grow}
-        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={refresh} />}
-        onEndReachedThreshold={0.5}
-        onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
-        ListEmptyComponent={
-          list.isPending ? (
-            <Empty icon="hourglass-outline" title="Loading…" />
-          ) : list.error ? (
-            <Empty icon="cloud-offline-outline" title="Could not load this shelf" hint={describeError(list.error)} />
-          ) : (
-            <Empty
-              icon="albums-outline"
-              title={q || status ? 'No matches' : 'Empty shelf'}
-              hint={q || status ? 'Try a different search or filter.' : 'Tap + to look something up and add it.'}
-            />
-          )
-        }
-        renderItem={({ item }) => <Row tab={tab} item={item} />}
-      />
+      {shelf && media ? (
+        <MediaShelf
+          tab={media}
+          items={items}
+          animKey={`${tab}|${status}|${q}`}
+          empty={emptyState}
+          refreshControl={refreshControl}
+        />
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(i) => i.id}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={items.length ? undefined : styles.grow}
+          refreshControl={refreshControl}
+          onEndReachedThreshold={0.5}
+          onEndReached={more}
+          ListEmptyComponent={emptyState}
+          renderItem={({ item }) => <Row tab={tab} item={item} />}
+        />
+      )}
     </Screen>
   );
 }
@@ -157,6 +187,7 @@ function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
 const styles = StyleSheet.create({
   grow: { flexGrow: 1 },
   search: { paddingHorizontal: Spacing.three },
+  controls: { gap: Spacing.two },
   text: { flex: 1, gap: Spacing.one },
   row: {
     flexDirection: 'row',

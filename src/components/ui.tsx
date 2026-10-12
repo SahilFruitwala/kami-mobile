@@ -81,8 +81,10 @@ export function IconButton({
   );
 }
 
-export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress?: () => void }) {
+/** `tint`: selected fill (a topic colour) with cream text, instead of ink. */
+export function Chip({ label, selected, onPress, tint }: { label: string; selected?: boolean; onPress?: () => void; tint?: string }) {
   const theme = useTheme();
+  const fill = tint ?? theme.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -90,9 +92,9 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
       onPress={onPress}
       style={[
         styles.chip,
-        { backgroundColor: selected ? theme.text : theme.backgroundElement, borderColor: theme.border },
+        { backgroundColor: selected ? fill : theme.backgroundElement, borderColor: selected && tint ? tint : theme.border },
       ]}>
-      <ThemedText type="small" style={{ color: selected ? theme.background : theme.text }}>
+      <ThemedText type="small" style={{ color: selected ? (tint ? '#F6F1DE' : theme.background) : theme.text }}>
         {label}
       </ThemedText>
     </Pressable>
