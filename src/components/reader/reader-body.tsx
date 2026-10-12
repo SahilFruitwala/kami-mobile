@@ -310,7 +310,7 @@ ${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidd
 .kami-body ul, .kami-body ol { padding-left: 1.4em; }
 .kami-body li { margin: 0.3em 0; }
 .kami-body blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid var(--border); font-style: italic; }
-.kami-body > p:first-of-type::first-letter {
+.kami-body > #kami-root > p:first-of-type::first-letter {
   float: left; margin: 0.08em 0.1em 0 0; font-size: 3.4em; font-weight: 400; line-height: 0.82; color: var(--accent);
 }
 .kami-body a { color: inherit; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 2px; -webkit-touch-callout: none; }

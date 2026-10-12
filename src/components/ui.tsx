@@ -114,7 +114,7 @@ export function Stats({ parts }: { parts: StatPart[] }) {
     <ThemedText type="small" themeColor="textSecondary" style={styles.stats}>
       {parts.map((p, i) => (
         <ThemedText key={p.label} type="small" themeColor="textSecondary">
-          {i > 0 ? '  ·  ' : ''}
+          {i > 0 ? '\u00A0· ' : ''}
           <ThemedText type="smallBold" style={{ color: theme.text, fontVariant: ['tabular-nums'] }}>
             {p.value}
           </ThemedText>{' '}

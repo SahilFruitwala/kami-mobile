@@ -148,6 +148,12 @@ export async function libraryStats(): Promise<LibraryStats> {
   return { total, inbox: total - archived, archived, minutes: r?.minutes ?? 0, inProgress: r?.started ?? 0, tags: shelves.size };
 }
 
+/** Articles with no tags and no folder: what auto-organise would look at. */
+export async function untouchedCount(): Promise<number> {
+  const db = await getDb();
+  return (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE tags_json = '[]' AND folder_id IS NULL"))?.n ?? 0;
+}
+
 /** Article count per folder id. */
 export async function folderCounts(): Promise<Record<string, number>> {
   const db = await getDb();

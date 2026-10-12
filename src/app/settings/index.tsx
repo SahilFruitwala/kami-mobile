@@ -10,7 +10,8 @@ import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section
 import { showToast } from '@/components/toast';
 import { timeAgo } from '@/components/ui';
 import { paperLabel } from '@/constants/theme';
-import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
+import { organizeLibrary, useAiStatus } from '@/hooks/use-ai';
+import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats, useUntouchedCount } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
 import { AccountRows } from '@/lib/auth/account';
 import { authEnabled } from '@/lib/auth/provider';
@@ -38,6 +39,7 @@ export default function SettingsScreen() {
   const prefs = usePrefs((s) => s.prefs);
   const { setPrefs } = usePrefs.getState();
   const { data: stats } = useStorageStats();
+  const ai = useAiStatus();
 
   return (
     <GroupedList>
@@ -81,6 +83,20 @@ export default function SettingsScreen() {
           <NoteText>KAMI offers the link on your clipboard when you save. A link shared from another app opens straight away, or is saved quietly to your library.</NoteText>
         </SectionFooter>
       </Section>
+
+      {ai.enabled ? (
+        <Section title="Auto-organize with AI">
+          <Switch
+            label="Organize new articles automatically"
+            value={prefs.autoOrganize}
+            onValueChange={(autoOrganize) => setPrefs({ autoOrganize })}
+          />
+          <OrganizeRow />
+          <SectionFooter>
+            <NoteText>Adds a few tags and, when one fits, a folder to articles that have neither. Runs when the library opens. Your own tags and folders are never changed.</NoteText>
+          </SectionFooter>
+        </Section>
+      ) : null}
 
       <Section title="Sync & storage">
         {serverReady ? <SyncRows /> : null}
@@ -234,4 +250,31 @@ function ExportRow() {
     }
   };
   return <ActionRow title={busy ? 'Preparing export…' : 'Export library'} onPress={run} />;
+}
+
+/** File every untagged, unfiled article now (web "Organize existing articles"). */
+function OrganizeRow() {
+  const { data: waiting } = useUntouchedCount();
+  const [left, setLeft] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const filed = await organizeLibrary((remaining) => setLeft(remaining));
+      showToast(filed > 0 ? `Filed ${filed} article${filed === 1 ? '' : 's'}` : 'Nothing new to file');
+    } catch (e) {
+      Alert.alert('Could not organize the library', describeError(e));
+    } finally {
+      setBusy(false);
+      setLeft(null);
+    }
+  };
+  return (
+    <ActionRow
+      title={busy ? 'Organizing…' : 'Organize existing articles'}
+      detail={busy && left !== null ? `${left} left` : waiting != null ? `${waiting} untagged & unfiled` : undefined}
+      onPress={() => void run()}
+    />
+  );
 }

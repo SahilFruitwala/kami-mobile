@@ -11,9 +11,12 @@ import ReaderBody, { type EndAction, type ReaderLook } from '@/components/reader
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Sheet } from '@/components/ui';
 import { HighlightColors, HighlightSwatches, Papers, Spacing, paperLabel, paperTheme, PAPER_TONES, type HighlightColor } from '@/constants/theme';
+import { useAiStatus } from '@/hooks/use-ai';
 import { useFolders, useItem, useSavedProgress } from '@/hooks/use-library';
 import { ThemeOverride } from '@/hooks/use-theme';
+import { aiApi } from '@/lib/api/ai';
 import { API_URL } from '@/lib/api/client';
+import { describeError } from '@/lib/api/errors';
 import { HIGHLIGHT_NOTE_MAX, type Highlight } from '@/lib/api/types';
 import { setProgress } from '@/lib/db/items';
 import type { LocalItem } from '@/lib/db/items';
@@ -212,6 +215,34 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
     closePanel();
   };
 
+  /* ---------- AI ---------- */
+
+  const ai = useAiStatus();
+  const [drafting, setDrafting] = useState(false);
+
+  // Question the selected passage in the article chat (web: select → Ask).
+  const askAbout = () => {
+    const passage = (current?.text ?? quote ?? '').trim().slice(0, 600);
+    closePanel();
+    router.push({ pathname: '/ai/article/[id]', params: { id: item.id, ask: `About this passage: “${passage}”\n\n` } });
+  };
+
+  // A first draft of a margin note for the passage, to edit before saving.
+  const draftNote = async () => {
+    const passage = (current?.text ?? quote ?? '').slice(0, 1500);
+    if (!passage) return;
+    setDrafting(true);
+    try {
+      const res = await aiApi.draftNote(item.id, passage);
+      setNote(res.note.slice(0, HIGHLIGHT_NOTE_MAX));
+      setNoteOpen(true);
+    } catch (e) {
+      Alert.alert('Could not draft a note', describeError(e));
+    } finally {
+      setDrafting(false);
+    }
+  };
+
   // Undo chip for a removed highlight fades after a few seconds.
   useEffect(() => {
     if (!undo) return;
@@ -342,6 +373,9 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
                 color={paper.text}
                 onPress={() => void setArchived([item.id], !item.archived)}
               />
+              {ai.enabled ? (
+                <IconButton name="sparkles-outline" label="Gist and Ask" color={paper.text} onPress={() => router.push({ pathname: '/ai/article/[id]', params: { id: item.id } })} />
+              ) : null}
               <IconButton name="text-outline" label="Typography" color={paper.text} onPress={() => setTypeSheet(true)} />
               <IconButton name="ellipsis-horizontal" label="Details" color={paper.text} onPress={openDetails} />
             </View>
@@ -445,6 +479,17 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               <View style={styles.tools}>
                 <IconButton name={noteOpen ? 'create' : 'create-outline'} label="Note" color={paper.text} onPress={() => setNoteOpen((v) => !v)} />
                 <IconButton name="copy-outline" label="Copy" color={paper.text} onPress={copy} />
+                {ai.enabled ? (
+                  <>
+                    <IconButton name="chatbubble-ellipses-outline" label="Ask about this passage" color={paper.text} onPress={askAbout} />
+                    <IconButton
+                      name={drafting ? 'hourglass-outline' : 'sparkles-outline'}
+                      label="Draft a note with AI"
+                      color={paper.text}
+                      onPress={() => void draftNote()}
+                    />
+                  </>
+                ) : null}
                 {current ? <IconButton name="trash-outline" label="Remove highlight" color={theme.danger} onPress={remove} /> : null}
               </View>
               {noteOpen ? (

@@ -79,6 +79,10 @@ Mobile follows the web app's **Gloss** theme (web `docs/GLOSS.md`): warm paper, 
 | `src/components/gloss/topics.tsx` | Tag cards and a tag's page header |
 | `src/components/gloss/media.tsx` | VHS (movies), DVD box sets (series), book spines, gift boxes (wishlist) |
 
+### AI
+
+AI features mirror the web and hide when the server has no provider key (`useAiStatus`). Sparkles (`sparkles-outline`) mark every AI entry point: reader top bar (Gist & Ask), the selection panel (Ask about a passage, draft a note), Library header (Ask your library) and its "Your week in reading" pill, Vault (Patterns), Feeds (Digest; long-press an entry for a summary), Shelves (Suggest). Screens live under `src/app/ai/`; chats use `AiChat` and are not stored.
+
 ## 5. Key screens
 
 1. **Library** — Gloss header with stats; Shelf / Tags / List views (spines grouped by tag on planks, tag cards with a covers page, or rows); "On the shelf / Finished"; tag chips and Arrange by Tag · Colour · Recent · Length; Folders & tags filter (favorites, folders, tags); tapping a spine or cover takes the book down (cover + details + "Read in Kami"). List rows: rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.

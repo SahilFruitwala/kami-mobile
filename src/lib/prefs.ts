@@ -48,6 +48,8 @@ export type Prefs = {
   libraryArrange: 'topic' | 'colour' | 'recent' | 'length';
   /** Shelves tab: spines on a shelf or a plain list. */
   shelvesView: 'shelf' | 'list';
+  /** Let AI tag and file untouched articles when the library opens (web default: on). */
+  autoOrganize: boolean;
 };
 
 export const FONT_SIZE = { min: 14, max: 30 } as const;
@@ -70,6 +72,7 @@ const defaults: Prefs = {
   libraryView: 'shelf',
   libraryArrange: 'topic',
   shelvesView: 'shelf',
+  autoOrganize: true,
 };
 
 function applyTheme(pref: ThemePref) {

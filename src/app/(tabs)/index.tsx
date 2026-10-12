@@ -18,6 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
 import { Chip, ChipRow, Empty, IconButton, Notice, PageHeader, SearchField, Segmented } from '@/components/ui';
 import { MaxContentWidth, Spacing, Type } from '@/constants/theme';
+import { useAiStatus, useAutoOrganize, useLibraryIndexer } from '@/hooks/use-ai';
 import { useFolders, useItems, useLibraryStats, usePendingWrites, useTags } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
@@ -85,6 +86,9 @@ export default function LibraryScreen() {
   const network = useNetworkState();
   const offline = network.isConnected === false;
   const syncNow = useSyncNow();
+  const ai = useAiStatus();
+  useLibraryIndexer();
+  useAutoOrganize();
 
   const { width: screenWidth } = useWindowDimensions();
   const rowWidth = Math.min(screenWidth, MaxContentWidth) - PAD * 2;
@@ -223,10 +227,25 @@ export default function LibraryScreen() {
               <IconButton name="close" label="Cancel selection" onPress={done} />
             </>
           ) : (
-            <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
+            <>
+              {ai.enabled ? <IconButton name="sparkles-outline" label="Ask your library" onPress={() => router.push('/ai/ask')} /> : null}
+              <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
+            </>
           )
         }
       />
+      {ai.enabled && !selecting ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => router.push('/ai/recap')}
+          style={({ pressed }) => [styles.recap, { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.7 : 1 }]}>
+          <Ionicons name="sparkles" size={15} color={theme.accentRed} />
+          <ThemedText type="smallBold" style={styles.flex}>
+            Your week in reading
+          </ThemedText>
+          <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+        </Pressable>
+      ) : null}
       {offline ? (
         <View style={styles.notice}>
           <Notice icon="cloud-offline-outline" text="Offline — your saved articles still open. Changes sync when you're back." />
@@ -676,6 +695,7 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingBottom: Spacing.five },
   pad: { paddingHorizontal: PAD },
   notice: { paddingHorizontal: PAD, paddingBottom: Spacing.one },
+  recap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginHorizontal: PAD, marginBottom: Spacing.two, paddingHorizontal: Spacing.three, height: 44, borderRadius: 999, borderWidth: 1 },
   toolbar: { paddingHorizontal: PAD, paddingTop: Spacing.three, gap: Spacing.three },
   toolRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   ghost: { width: 40, height: 34, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

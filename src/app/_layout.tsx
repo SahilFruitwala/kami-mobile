@@ -118,6 +118,11 @@ function RootNavigator() {
         <Stack.Screen name="extracts/[id]" options={{ ...pushed, title: 'Extract' }} />
         <Stack.Screen name="library/organize" options={{ ...pushed, title: 'Folders & tags' }} />
         <Stack.Screen name="feeds/manage" options={{ ...pushed, title: 'Manage feeds' }} />
+        <Stack.Screen name="ai/article/[id]" options={{ ...pushed, title: 'Gist' }} />
+        <Stack.Screen name="ai/ask" options={{ ...pushed, title: 'Ask your library' }} />
+        <Stack.Screen name="ai/recap" options={{ ...pushed, title: 'Your week in reading' }} />
+        <Stack.Screen name="ai/vault" options={{ ...pushed, title: 'Patterns' }} />
+        <Stack.Screen name="ai/digest" options={{ ...pushed, title: 'Digest' }} />
         <Stack.Screen name="save" options={{ presentation: 'modal' }} />
         <Stack.Screen name="share" options={{ presentation: 'modal' }} />
       </Stack.Protected>

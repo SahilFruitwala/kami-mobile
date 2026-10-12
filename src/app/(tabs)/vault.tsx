@@ -5,6 +5,7 @@ import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-nativ
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Screen, Sheet } from '@/components/ui';
 import { HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
+import { useAiStatus } from '@/hooks/use-ai';
 import { useTheme } from '@/hooks/use-theme';
 import { useDbQuery } from '@/hooks/use-library';
 import { listAllHighlights, type VaultHighlight } from '@/lib/db/items';
@@ -16,6 +17,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 export default function VaultScreen() {
   const theme = useTheme();
   const { data, error } = useDbQuery(listAllHighlights, []);
+  const ai = useAiStatus();
   const [ink, setInk] = useState<HighlightColor | null>(null);
   const [query, setQuery] = useState('');
   const [edit, setEdit] = useState<VaultHighlight | null>(null);
@@ -32,7 +34,20 @@ export default function VaultScreen() {
     });
 
   return (
-    <Screen title="Your vault" eyebrow="Highlight vault" icon="bookmark-outline" right={shown.length ? <IconButton name="share-outline" label="Export highlights" onPress={exportAll} /> : null}>
+    <Screen title="Your vault" eyebrow="Highlight vault" icon="bookmark-outline" right={
+        shown.length ? (
+          <>
+            {ai.enabled ? (
+              <IconButton
+                name="sparkles-outline"
+                label="Themes and flashcards"
+                onPress={() => router.push({ pathname: '/ai/vault', params: { ...(ink ? { ink } : {}), ...(q ? { q } : {}) } })}
+              />
+            ) : null}
+            <IconButton name="share-outline" label="Export highlights" onPress={exportAll} />
+          </>
+        ) : null
+      }>
       <View style={{ paddingHorizontal: Spacing.three }}>
         <Field placeholder="Search highlights" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
       </View>

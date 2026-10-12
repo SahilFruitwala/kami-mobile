@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useMutation } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Cover } from '@/components/cover';
@@ -9,12 +10,15 @@ import { Cta, Ornament, PullOutSheet, useCoverWidth } from '@/components/gloss/b
 import { MEDIA_ROW_HEIGHT, MediaSpine, mediaSpineWidth } from '@/components/gloss/media';
 import { EmptyShelf, ShelfRow, packShelf, type ShelfGroup, type ShelfRowData } from '@/components/gloss/shelf';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, IconButton, NeedsAccount, PageHeader, Screen, SearchField, Segmented, type IconName } from '@/components/ui';
+import { showToast } from '@/components/toast';
+import { Button, Chip, ChipRow, Empty, IconButton, NeedsAccount, PageHeader, Screen, SearchField, Segmented, Sheet, type IconName } from '@/components/ui';
 import { MaxContentWidth, Spacing, Type } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useShelfItemActions } from '@/hooks/use-shelf-item-actions';
-import { useShelfCounts, useShelfItems } from '@/hooks/use-shelves';
+import { useAiStatus } from '@/hooks/use-ai';
+import { useShelfCounts, useShelfItems, useShelfMutations } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
+import { aiApi, type ShelfRec } from '@/lib/api/ai';
 import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { STATUS_DOT } from '@/lib/gloss/palette';
@@ -60,6 +64,8 @@ function Shelves() {
   const [arrange, setArrange] = useState<Arrange>('status');
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<ShelfCard | null>(null);
+  const [recsOpen, setRecsOpen] = useState(false);
+  const ai = useAiStatus();
   const q = useDebounced(query.trim());
 
   const counts = useShelfCounts();
@@ -108,7 +114,12 @@ function Shelves() {
         eyebrow={copy.eyebrow}
         icon={copy.icon}
         title={label}
-        right={<IconButton name="add-circle-outline" label={`Add to ${label}`} onPress={() => router.push({ pathname: '/shelves/add', params: { tab } })} />}
+        right={
+          <>
+            {ai.enabled && tab !== 'wishlist' ? <IconButton name="sparkles-outline" label="Suggest" onPress={() => setRecsOpen(true)} /> : null}
+            <IconButton name="add-circle-outline" label={`Add to ${label}`} onPress={() => router.push({ pathname: '/shelves/add', params: { tab } })} />
+          </>
+        }
         stats={[
           { value: shelfCount ?? '…', label: shelfCount === 1 ? copy.unit[0] : copy.unit[1] },
           ...(items.length && status === null
@@ -217,8 +228,88 @@ function Shelves() {
           )
         }
       />
+      {recsOpen && tab !== 'wishlist' ? <RecsSheet key={tab} tab={tab} onClose={() => setRecsOpen(false)} /> : null}
       {picked ? <MediaSheet tab={tab} item={items.find((i) => i.id === picked.id) ?? picked} onClose={() => setPicked(null)} /> : null}
     </SafeAreaView>
+  );
+}
+
+/** "Suggest": picks from the model based on the shelf, one tap to add (web `ShelfRecs`). */
+function RecsSheet({ tab, onClose }: { tab: 'movie' | 'tv' | 'book'; onClose: () => void }) {
+  const recs = useMutation({ mutationFn: () => aiApi.recommend(tab) });
+  // Ask once when the sheet opens; "More" asks again.
+  const started = useRef(false);
+  const { mutate } = recs;
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    mutate();
+  }, [mutate]);
+
+  return (
+    <Sheet visible onClose={onClose} title="Suggested for you">
+      {recs.isPending ? (
+        <ThemedText type="serif" themeColor="textSecondary" style={styles.italic}>
+          Looking over your shelf…
+        </ThemedText>
+      ) : recs.isError ? (
+        <ThemedText type="small" themeColor="danger">
+          {describeError(recs.error, 'Could not get suggestions.')}
+        </ThemedText>
+      ) : recs.data?.recs.length ? (
+        recs.data.recs.map((rec) => <RecRow key={rec.title} tab={tab} rec={rec} />)
+      ) : (
+        <ThemedText type="serif" themeColor="textSecondary">
+          No new suggestions this time. Try More.
+        </ThemedText>
+      )}
+      <Button label="More" kind="plain" icon="refresh" disabled={recs.isPending} onPress={() => recs.mutate()} />
+    </Sheet>
+  );
+}
+
+function RecRow({ tab, rec }: { tab: 'movie' | 'tv' | 'book'; rec: ShelfRec }) {
+  const { add } = useShelfMutations();
+  const [added, setAdded] = useState(false);
+  const match = rec.match;
+  const save = () => {
+    const metadata = Object.fromEntries(Object.entries(match?.metadata ?? {}).filter(([, v]) => v.trim() !== ''));
+    add.mutate(
+      {
+        tab,
+        title: rec.title,
+        link: match?.link?.trim() || undefined,
+        imageUrl: match?.imageUrl?.trim() || undefined,
+        metadata: Object.keys(metadata).length ? metadata : undefined,
+        status: 'to_try',
+      },
+      {
+        onSuccess: () => {
+          setAdded(true);
+          showToast(`Added “${rec.title}”`);
+        },
+        onError: (e) => Alert.alert('Could not add that', describeError(e)),
+      },
+    );
+  };
+  return (
+    <View style={styles.rec}>
+      <Cover item={{ title: rec.title, imageUrl: match?.imageUrl ?? null }} width={48} />
+      <View style={styles.text}>
+        <ThemedText type="serif" numberOfLines={2}>
+          {rec.title}
+        </ThemedText>
+        {rec.subtitle ? (
+          <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
+            {rec.subtitle}
+          </ThemedText>
+        ) : null}
+        <ThemedText type="small" themeColor="textSoft">
+          {rec.why}
+        </ThemedText>
+      </View>
+      <Chip label={added ? 'Added' : add.isPending ? 'Adding…' : 'Add'} icon={added ? 'checkmark' : 'add'} selected={added} onPress={added || add.isPending ? undefined : save} />
+    </View>
   );
 }
 
@@ -389,4 +480,6 @@ const styles = StyleSheet.create({
   progressLine: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   sheetFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   footAction: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  italic: { fontFamily: Type.displayItalic },
+  rec: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three },
 });

@@ -5,6 +5,8 @@ export type UIMessage = {
   id: string;
   role: "user" | "assistant" | "system";
   parts: { type: string; text?: string; [k: string]: unknown }[];
+  /** Message metadata sent by the server (e.g. Ask's numbered sources). */
+  metadata?: unknown;
 };
 
 export type TripSlot = "morning" | "afternoon" | "evening" | "night";

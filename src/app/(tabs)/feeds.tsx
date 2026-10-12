@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useMemo, useState } from 'react';
@@ -5,9 +6,11 @@ import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Notice, Screen, Segmented, Sheet, timeAgo } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Spacing, Type } from '@/constants/theme';
+import { aiKeys, useAiStatus } from '@/hooks/use-ai';
 import { useFeedActions, useFeedEntries, useFeedsOverview } from '@/hooks/use-feeds';
 import { useTheme } from '@/hooks/use-theme';
+import { aiApi } from '@/lib/api/ai';
 import { describeError } from '@/lib/api/errors';
 import type { FeedEntry, FeedEntryView } from '@/lib/api/feeds';
 import { serverReady } from '@/lib/server-ready';
@@ -33,6 +36,8 @@ function FeedsList() {
   const [feedId, setFeedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
+  const ai = useAiStatus();
+  const [summaryOf, setSummaryOf] = useState<FeedEntry | null>(null);
   const overview = useFeedsOverview();
   const entries = useFeedEntries(view, feedId);
   const actions = useFeedActions();
@@ -66,6 +71,9 @@ function FeedsList() {
       icon="logo-rss"
       right={
         <>
+          {ai.enabled ? (
+            <IconButton name="sparkles-outline" label="Digest unread" onPress={() => router.push({ pathname: '/ai/digest', params: feedId ? { feedId } : {} })} />
+          ) : null}
           <IconButton name="checkmark-done-outline" label="Mark all read" onPress={() => actions.markAllRead.mutate(feedId)} />
           <IconButton name="options-outline" label="Manage feeds" onPress={() => router.push('/feeds/manage')} />
           <IconButton name="add-circle-outline" label="Add feed" onPress={() => setAdding(true)} />
@@ -106,10 +114,11 @@ function FeedsList() {
           )
         }
         ListFooterComponent={entries.isFetchingNextPage ? <Notice icon="hourglass-outline" text="Loading more…" /> : null}
-        renderItem={({ item }) => <EntryRow entry={item} onOpen={open} onSave={save} onRead={toggleRead} />}
+        renderItem={({ item }) => <EntryRow entry={item} onOpen={open} onSave={save} onRead={toggleRead} onSummary={ai.enabled ? setSummaryOf : undefined} />}
       />
 
       <AddFeedSheet visible={adding} onClose={() => setAdding(false)} />
+      <EntrySummarySheet entry={summaryOf} onClose={() => setSummaryOf(null)} onOpen={open} onSave={save} />
     </Screen>
   );
 }
@@ -119,11 +128,14 @@ const EntryRow = memo(function EntryRow({
   onOpen,
   onSave,
   onRead,
+  onSummary,
 }: {
   entry: FeedEntry;
   onOpen: (e: FeedEntry) => void;
   onSave: (e: FeedEntry) => void;
   onRead: (e: FeedEntry) => void;
+  /** Long press: a short AI summary (when AI is set up). */
+  onSummary?: (e: FeedEntry) => void;
 }) {
   const theme = useTheme();
   const read = entry.state !== null;
@@ -131,6 +143,8 @@ const EntryRow = memo(function EntryRow({
     <Pressable
       accessibilityRole="button"
       onPress={() => onOpen(entry)}
+      onLongPress={onSummary ? () => onSummary(entry) : undefined}
+      accessibilityHint={onSummary ? 'Long press for a short summary' : undefined}
       style={[styles.row, { borderBottomColor: theme.border, opacity: read ? 0.6 : 1 }]}>
       <View style={styles.flex}>
         <ThemedText type="caption" themeColor="textSecondary">
@@ -150,6 +164,50 @@ const EntryRow = memo(function EntryRow({
     </Pressable>
   );
 });
+
+/** A short summary of one entry, made (and cached on the server) the first time it's asked for (web `EntrySummary`). */
+function EntrySummarySheet({ entry, onClose, onOpen, onSave }: { entry: FeedEntry | null; onClose: () => void; onOpen: (e: FeedEntry) => void; onSave: (e: FeedEntry) => void }) {
+  const query = useQuery({
+    queryKey: aiKeys.entrySummary(entry?.id ?? ''),
+    queryFn: () => aiApi.entrySummary(entry!.id),
+    enabled: !!entry,
+    staleTime: Infinity,
+    retry: false,
+  });
+  return (
+    <Sheet visible={!!entry} onClose={onClose} title="Summary">
+      {entry ? (
+        <>
+          <ThemedText type="serif">{entry.title}</ThemedText>
+          {query.isPending ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Summarizing…
+            </ThemedText>
+          ) : query.isError ? (
+            <ThemedText type="small" themeColor="danger">
+              {describeError(query.error, 'Could not summarize this entry.')}
+            </ThemedText>
+          ) : query.data ? (
+            <View style={styles.summary}>
+              <ThemedText type="serif" themeColor="textSoft" style={styles.summaryText}>
+                {query.data.tldr}
+              </ThemedText>
+              {query.data.keyPoints.map((p, i) => (
+                <ThemedText key={i} type="small" themeColor="textSoft">
+                  · {p}
+                </ThemedText>
+              ))}
+            </View>
+          ) : null}
+          <View style={styles.summaryActions}>
+            <Button label="Open" kind="plain" icon="open-outline" onPress={() => (onClose(), onOpen(entry))} style={styles.flex} />
+            <Button label={entry.state === 'saved' ? 'Saved' : 'Save'} icon="bookmark-outline" disabled={entry.state === 'saved'} onPress={() => (onClose(), onSave(entry))} style={styles.flex} />
+          </View>
+        </>
+      ) : null}
+    </Sheet>
+  );
+}
 
 function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { add } = useFeedActions();
@@ -188,6 +246,9 @@ function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => v
 }
 
 const styles = StyleSheet.create({
+  summary: { gap: Spacing.two },
+  summaryText: { fontFamily: Type.display },
+  summaryActions: { flexDirection: 'row', gap: Spacing.two },
   seg: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
   flex: { flex: 1, gap: Spacing.one },
   row: { flexDirection: 'row', gap: Spacing.three, padding: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
