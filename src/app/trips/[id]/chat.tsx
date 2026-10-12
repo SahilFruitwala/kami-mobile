@@ -232,7 +232,7 @@ function Chat({ id, data }: { id: string; data: TripChat }) {
             disabled={!input.trim()}
             onPress={() => void send(input)}
             style={[styles.send, { backgroundColor: theme.accent, opacity: input.trim() ? 1 : 0.4 }]}>
-            <Ionicons name="arrow-up" size={18} color="#fff" />
+            <Ionicons name="arrow-up" size={18} color={theme.onAccent} />
           </Pressable>
         )}
       </View>

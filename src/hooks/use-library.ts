@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Folder } from '@/lib/api/types';
 import { onDbChange } from '@/lib/db';
-import { folderCounts, getItem, getProgress, listFolders, listItems, listTags, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
+import { folderCounts, getItem, getProgress, libraryStats, listFolders, listItems, listTags, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
 import { listFailed, pendingCount, type FailedRow } from '@/lib/db/outbox';
 import { lastSyncAt } from '@/lib/sync/bootstrap';
 
@@ -38,13 +38,15 @@ export function useDbQuery<T>(query: () => Promise<T>, deps: readonly unknown[])
 }
 
 export const useItems = (filter: ItemFilter) =>
-  useDbQuery<ItemSummary[]>(() => listItems(filter), [filter.view, filter.folderId, filter.tag, filter.query]);
+  useDbQuery<ItemSummary[]>(() => listItems(filter), [filter.view, filter.favorited, filter.folderId, filter.tag, filter.query]);
 
 export const useItem = (id: string) => useDbQuery<LocalItem | null>(() => getItem(id), [id]);
 
 export const useFolders = () => useDbQuery<Folder[]>(listFolders, []);
 
 export const useTags = () => useDbQuery(listTags, []);
+
+export const useLibraryStats = () => useDbQuery(libraryStats, []);
 
 export const useFolderCounts = () => useDbQuery(folderCounts, []);
 

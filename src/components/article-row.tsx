@@ -4,8 +4,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { ItemSummary } from '@/lib/db/items';
+import { domainOf, minutesLabel } from '@/lib/gloss/format';
+import { topicFamily, topicLabel, topicOf } from '@/lib/gloss/palette';
 import { ThemedText } from './themed-text';
 import { timeAgo } from './ui';
+
+/** Gold star for favorites (web `#c99a2e`). */
+export const FAVORITE = '#C99A2E';
 
 export function ArticleRow({
   article,
@@ -24,6 +29,7 @@ export function ArticleRow({
   onLongPress: () => void;
 }) {
   const theme = useTheme();
+  const topic = topicOf(article);
   return (
     <Pressable
       accessibilityRole="button"
@@ -33,6 +39,7 @@ export function ArticleRow({
         styles.row,
         { borderBottomColor: theme.border, backgroundColor: selected ? theme.backgroundSelected : 'transparent' },
       ]}>
+      <View style={[styles.spine, { backgroundColor: topicFamily(topic).mid }]} />
       {selecting ? (
         <Ionicons
           name={selected ? 'checkmark-circle' : 'ellipse-outline'}
@@ -45,17 +52,21 @@ export function ArticleRow({
           {article.title}
         </ThemedText>
         <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
-          {article.siteName} · {Math.max(1, article.readingMinutes)} min · {timeAgo(article.savedAt)}
+          {article.siteName || domainOf(article.url)} · {minutesLabel(article.readingMinutes)} · {timeAgo(article.savedAt)}
           {article.pending ? ' · queued' : ''}
-          {article.tags.length ? ` · ${article.tags.map((t) => `#${t}`).join(' ')}` : ''}
         </ThemedText>
+        {article.tags.length ? (
+          <ThemedText type="caption" numberOfLines={1} style={{ color: topicFamily(topic).mid }}>
+            {article.tags.map((t) => topicLabel(t.toLowerCase(), article.tags)).join('  ·  ')}
+          </ThemedText>
+        ) : null}
         {progress > 0 && progress < 1 ? (
           <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-            <View style={[styles.fill, { backgroundColor: theme.accent, width: `${progress * 100}%` }]} />
+            <View style={[styles.fill, { backgroundColor: theme.text, width: `${progress * 100}%` }]} />
           </View>
         ) : null}
       </View>
-      {article.favorited ? <Ionicons name="heart" size={16} color={theme.accent} /> : null}
+      {article.favorited ? <Ionicons name="star" size={15} color={FAVORITE} accessibilityLabel="Favorite" /> : null}
     </Pressable>
   );
 }
@@ -65,10 +76,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.three,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.three,
+    paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  spine: { width: 4, alignSelf: 'stretch', borderRadius: 2, marginRight: -Spacing.one },
   body: { flex: 1, gap: Spacing.one },
   track: { height: 3, borderRadius: 2, marginTop: Spacing.one, overflow: 'hidden' },
   fill: { height: 3 },

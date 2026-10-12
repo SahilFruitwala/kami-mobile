@@ -11,7 +11,7 @@ export default function MoreScreen() {
   const issues = failed?.length ?? 0;
 
   return (
-    <Screen title="More">
+    <Screen title="More" eyebrow="Trips, extracts and settings" icon="compass-outline">
       <GroupedList>
         <Section>
           <LinkRow title="Trips" detail="Plan with a board and an agent" onPress={() => router.push('/trips')} />

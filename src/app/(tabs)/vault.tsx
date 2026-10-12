@@ -32,7 +32,7 @@ export default function VaultScreen() {
     });
 
   return (
-    <Screen title="Vault" right={shown.length ? <IconButton name="share-outline" label="Export highlights" onPress={exportAll} /> : null}>
+    <Screen title="Your vault" eyebrow="Highlight vault" icon="bookmark-outline" right={shown.length ? <IconButton name="share-outline" label="Export highlights" onPress={exportAll} /> : null}>
       <View style={{ paddingHorizontal: Spacing.three }}>
         <Field placeholder="Search highlights" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
       </View>

@@ -68,6 +68,8 @@ function toSummary(r: Omit<Row, 'content_html'>): ItemSummary {
 
 export type ItemFilter = {
   view: 'inbox' | 'archive' | 'favorites';
+  /** Only favorites, within the inbox or archive. */
+  favorited?: boolean;
   folderId?: string | null;
   tag?: string;
   query?: string;
@@ -80,6 +82,7 @@ export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
   if (filter.view === 'inbox') where.push('archived = 0');
   else if (filter.view === 'archive') where.push('archived = 1');
   else where.push('favorited = 1');
+  if (filter.favorited && filter.view !== 'favorites') where.push('favorited = 1');
   if (filter.folderId) {
     where.push('folder_id = ?');
     args.push(filter.folderId);
@@ -125,6 +128,24 @@ export async function itemsWithTag(tag: string): Promise<{ id: string; tags: str
   return rows
     .map((r) => ({ id: r.id, tags: parseJson<string[]>(r.tags_json, []) }))
     .filter((r) => r.tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
+}
+
+export type LibraryStats = { total: number; inbox: number; archived: number; minutes: number; inProgress: number; tags: number };
+
+/** Headline numbers for the Library header: counts, hours on the shelf, pieces underway, tags in use. */
+export async function libraryStats(): Promise<LibraryStats> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ total: number; archived: number | null; minutes: number | null; started: number | null }>(
+    `SELECT COUNT(*) AS total, SUM(archived) AS archived,
+      SUM(CASE WHEN archived = 0 THEN reading_minutes ELSE 0 END) AS minutes,
+      SUM(CASE WHEN archived = 0 AND highlights_json <> '[]' THEN 1 ELSE 0 END) AS started
+    FROM items`,
+  );
+  const rows = await db.getAllAsync<{ tags_json: string }>('SELECT tags_json FROM items');
+  const shelves = new Set(rows.map((t) => parseJson<string[]>(t.tags_json, []).find((x) => x.trim())?.trim().toLowerCase() ?? 'unsorted'));
+  const total = r?.total ?? 0;
+  const archived = r?.archived ?? 0;
+  return { total, inbox: total - archived, archived, minutes: r?.minutes ?? 0, inProgress: r?.started ?? 0, tags: shelves.size };
 }
 
 /** Article count per folder id. */

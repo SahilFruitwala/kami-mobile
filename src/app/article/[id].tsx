@@ -59,7 +59,7 @@ export default function ReaderScreen() {
   if (item === undefined || savedProgress === undefined) {
     return (
       <SafeAreaView style={[styles.flex, { backgroundColor: paper.bg }]}>
-        <Empty icon="hourglass-outline" title="Opening…" />
+        <Empty icon="book-outline" title="Bringing it in…" />
       </SafeAreaView>
     );
   }

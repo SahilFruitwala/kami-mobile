@@ -4,7 +4,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Notice, Screen, Sheet, timeAgo } from '@/components/ui';
+import { Button, Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Notice, Screen, Segmented, Sheet, timeAgo } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useFeedActions, useFeedEntries, useFeedsOverview } from '@/hooks/use-feeds';
 import { useTheme } from '@/hooks/use-theme';
@@ -20,7 +20,7 @@ const errorText = (e: unknown) => describeError(e, 'Something went wrong.');
 export default function FeedsScreen() {
   if (!serverReady) {
     return (
-      <Screen title="Feeds">
+      <Screen title="Your feeds" eyebrow="Feeds & newsletters" icon="logo-rss">
         <NeedsAccount what="Feeds and newsletters" />
       </Screen>
     );
@@ -61,7 +61,9 @@ function FeedsList() {
 
   return (
     <Screen
-      title="Feeds"
+      title="Your feeds"
+      eyebrow="Feeds & newsletters"
+      icon="logo-rss"
       right={
         <>
           <IconButton name="checkmark-done-outline" label="Mark all read" onPress={() => actions.markAllRead.mutate(feedId)} />
@@ -69,15 +71,13 @@ function FeedsList() {
           <IconButton name="add-circle-outline" label="Add feed" onPress={() => setAdding(true)} />
         </>
       }>
-      <ChipRow>
-        {VIEWS.map((m) => (
-          <Chip key={m} label={cap(m)} selected={view === m} onPress={() => setView(m)} />
-        ))}
-      </ChipRow>
+      <View style={styles.seg}>
+        <Segmented<FeedEntryView> label="Entries" stretch value={view} onChange={setView} options={VIEWS.map((m) => ({ id: m, label: cap(m) }))} />
+      </View>
       <ChipRow>
         <Chip label="All feeds" selected={!feedId} onPress={() => setFeedId(null)} />
         {feeds.map((f) => (
-          <Chip key={f.id} label={f.unread ? `${f.title} · ${f.unread}` : f.title} selected={feedId === f.id} onPress={() => setFeedId(feedId === f.id ? null : f.id)} />
+          <Chip key={f.id} label={f.title} count={f.unread || undefined} selected={feedId === f.id} onPress={() => setFeedId(feedId === f.id ? null : f.id)} />
         ))}
       </ChipRow>
       {entries.isError && data.length ? (
@@ -188,6 +188,7 @@ function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => v
 }
 
 const styles = StyleSheet.create({
+  seg: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
   flex: { flex: 1, gap: Spacing.one },
   row: { flexDirection: 'row', gap: Spacing.three, padding: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
   notice: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.one },

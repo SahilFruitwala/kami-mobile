@@ -60,8 +60,8 @@ function Board({ id }: { id: string }) {
         accessibilityLabel="Ask the trip agent"
         onPress={() => router.push(`/trips/${trip.id}/chat`)}
         style={({ pressed }) => [styles.fab, { backgroundColor: theme.accent, bottom: insets.bottom + Spacing.three, opacity: pressed ? 0.8 : 1 }]}>
-        <Ionicons name="sparkles" size={18} color="#fff" />
-        <ThemedText type="smallBold" style={styles.fabText}>
+        <Ionicons name="sparkles" size={18} color={theme.onAccent} />
+        <ThemedText type="smallBold" style={{ color: theme.onAccent }}>
           Ask the agent
         </ThemedText>
       </Pressable>
@@ -461,5 +461,4 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
-  fabText: { color: '#fff' },
 });

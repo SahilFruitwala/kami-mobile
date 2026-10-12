@@ -65,5 +65,33 @@ export async function seedDevData() {
       contentHtml:
         '<p>Pure white backgrounds are bright, and brightness is tiring over a long session. Warmer neutrals reduce glare without hurting contrast.</p><p>Sepia and soft cream have long histories in print. On screens they are a cheap, effective way to make long-form text feel less like a dashboard.</p>',
     }),
+    // A spread of tags and lengths so the Gloss bookshelf has something to group.
+    ...SHELF_SAMPLES.map(([title, author, tag, minutes], i) =>
+      sample({
+        url: `https://example.com/shelf-${i + 1}`,
+        title,
+        author,
+        tags: [tag],
+        savedAt: Date.now() - (i + 3) * day,
+        archived: i % 7 === 6,
+        excerpt: `${title}: a sample article for trying the library offline.`,
+        contentHtml: `<p>${'A placeholder paragraph for a sample article. '.repeat(minutes * 6)}</p>`,
+      }),
+    ),
   ]);
 }
+
+const SHELF_SAMPLES: [title: string, author: string, tag: string, minutes: number][] = [
+  ['How Transistors Learned to Think', 'Ada Moreno', 'technology', 14],
+  ['The Quiet Revolution in Battery Chemistry', 'Lin Park', 'science', 9],
+  ['Notes on Building Small Software', 'Sam Okafor', 'technology', 6],
+  ['Why the Tides Keep Time', 'Marta Ruiz', 'science', 11],
+  ['A Short History of the Index Card', 'Jon Ibarra', 'history', 7],
+  ['The Bread Your Grandmother Made', 'Noor Haddad', 'food', 5],
+  ['What Good Type Does Quietly', 'Elise Brandt', 'design', 8],
+  ['Walking the Kumano Kodo', 'Kenji Arai', 'travel', 16],
+  ['Index Funds and the Long Game', 'Priya Nair', 'finance', 10],
+  ['The Museum of Lost Sounds', 'Ola Berg', 'culture', 12],
+  ['Teaching Kids to Ask Better Questions', 'Rosa Lind', 'education', 7],
+  ['On Rest as a Skill', 'Tomás Vidal', 'health', 6],
+];

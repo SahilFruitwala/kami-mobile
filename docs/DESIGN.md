@@ -58,20 +58,33 @@ Five tabs, reading-first:
 
 Pushed screens (no tab bar): Reader, Shelf item detail, Trip board (+ agent chat), Extract source. Modals: Add / paste link, tag & folder pickers, reader preferences sheet, colour popover.
 
-## 4. Visual language
+## 4. Visual language — Gloss
 
-- Warm paper neutrals; the reader follows its **paper tone** (pale / aged / sumi) independently of the app theme (see `ThemeOverride` in `src/hooks/use-theme.ts`). Tokens live in `src/constants/theme.ts`; no hard-coded colours, spacing or font sizes in screens.
-- Highlight inks match the web: **vermilion, bamboo, sumi**.
-- Typography: serif for reading (Newsreader / Literata / Source Serif), a quiet sans (Atkinson / Figtree) for UI and as a reader option. Ship the font files; don't rely on system fallbacks.
-- Motion: short fades and sheet transitions only (Reanimated); no bouncing, confetti or streak UI. Respect reduced-motion.
-- Iconography: SF Symbols on iOS, Ionicons fallback elsewhere; 44 pt touch targets.
+Mobile follows the web app's **Gloss** theme (web `docs/GLOSS.md`): warm paper, editorial serif, near-monochrome chrome, colour in the content.
+
+- **Tokens** live in `src/constants/theme.ts` (`Colors`, `Papers`, `Type`, `Radius`, `Motion`); no hard-coded colours, spacing or font sizes in screens. Light is paper `#F6F3EA` / ink `#211E17`; dark is the lamp-lit "reading room at night".
+- **Primary fill is ink** (`accent`), with `onAccent` for its label so it inverts in the dark. `accentRed` is only for the bookmark ribbon, the reader's drop cap and errors. Buttons, chips and segmented controls are pills.
+- **Type:** Newsreader (display, titles, reading UI) and Inter (UI), bundled via `@expo-google-fonts` and loaded in the root layout before the splash hides. Each weight is its own family (`Type.*`); don't use `fontWeight` with them.
+- **Page header** (`PageHeader` / `Screen` in `ui.tsx`): eyebrow with icon, large serif title, optional stats line ("15 essays · 12 tags · 3 hours").
+- **Tag colour families** and seeded spine looks are a straight port of the web's `src/lib/gloss/palette.ts` (`src/lib/gloss/palette.ts` here) so a spine looks the same on both. Keep them in step.
+- **Reader paper tones** match the web: Pale, Aged, Sumi (plus White). Highlight inks: vermilion, bamboo, sumi.
+- **Motion:** the object moves, the world fades. Spines lift when pressed and slide in on a filter change; the take-it-down sheet fades the page to paper and springs the cover in; the reader page rises in with a short blur. Reanimated follows the system Reduce Motion setting.
+
+### Gloss pieces
+
+| File | What |
+| --- | --- |
+| `src/components/gloss/shelf.tsx` | Planks, row packing (`packShelf`), divider cards, bookends, vertical spine text |
+| `src/components/gloss/book.tsx` | Article spine, cover (photo printed in the tag's ink), engraving fallback, `PullOutSheet`, `Cta` |
+| `src/components/gloss/topics.tsx` | Tag cards and a tag's page header |
+| `src/components/gloss/media.tsx` | VHS (movies), DVD box sets (series), book spines, gift boxes (wishlist) |
 
 ## 5. Key screens
 
-1. **Library** — large title, search field, filter chips (Inbox · Archive · Favorites · folders · tags), rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.
+1. **Library** — Gloss header with stats; Shelf / Tags / List views (spines grouped by tag on planks, tag cards with a covers page, or rows); "On the shelf / Finished"; tag chips and Arrange by Tag · Colour · Recent · Length; Folders & tags filter (favorites, folders, tags); tapping a spine or cover takes the book down (cover + details + "Read in Kami"). List rows: rows with title, site, reading minutes, tag chips, progress hairline; swipe left = archive, swipe right = favourite; select mode for bulk actions; clipboard banner "Save copied link?"; sync-pending dot when the outbox is non-empty.
 2. **Reader** — chrome hides on scroll; top bar (back, progress, actions menu); bottom bar (preferences `Aa`, TTS, highlights list). Text selection shows a three-ink popover. Tapping a highlight opens a note sheet. End-of-article card: Archive · Favourite · Tag · Open original.
 3. **Feeds** — feed filter header, entry cards with excerpt and image, unread dot, per-feed error badge, "Add feed" and newsletter address in the header menu.
-4. **Shelves** — segmented control over four kinds, poster/cover grid, status filter; detail page with hero image, status actions, notes, episode tracker or page progress, "Where to watch".
+4. **Shelves** — segmented control over four kinds; tapes, box sets, books and gifts on a shelf grouped by status (or a list), status chips, Arrange by; tap one to take it down; detail page with hero image, status actions, notes, episode tracker or page progress, "Where to watch".
 5. **Vault** — highlights grouped by article, ink filter, search, swipe to delete (with undo).
 6. **Trips** — card list; board with Details / Hotels / Itinerary segments and a floating Agent button opening the chat as a sheet that streams replies and shows tool-status chips.
 7. **Extracts** — source cards with question, last-run status; pending result card with Accept / Discard.

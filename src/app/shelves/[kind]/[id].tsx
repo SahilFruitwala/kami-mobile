@@ -108,7 +108,7 @@ function Detail({
           <Cover item={item} width={140} dimmed={isDropped} />
           {isDone ? (
             <View style={[styles.hanko, { backgroundColor: theme.accent }]} accessibilityLabel={labels.done}>
-              <Ionicons name="checkmark" size={18} color="#fff" />
+              <Ionicons name="checkmark" size={18} color={theme.onAccent} />
             </View>
           ) : null}
         </View>
@@ -504,7 +504,7 @@ function EpisodeTracker({ id }: { id: string }) {
                   hitSlop={8}
                   onPress={() => void markSeason(s.season, !complete)}
                   style={[styles.box, { borderColor: complete ? theme.accent : theme.border, backgroundColor: complete ? theme.accent : theme.background }]}>
-                  {complete ? <Ionicons name="checkmark" size={16} color="#fff" /> : null}
+                  {complete ? <Ionicons name="checkmark" size={16} color={theme.onAccent} /> : null}
                 </Pressable>
               ) : null}
             </View>
@@ -550,7 +550,7 @@ function SeasonEpisodes({ id, season }: { id: string; season: number }) {
           onPress={() => toggleEpisode.mutate({ id, season: e.season, number: e.number })}
           style={styles.episode}>
           <View style={[styles.box, styles.smallBox, { borderColor: e.watched ? theme.accent : theme.border, backgroundColor: e.watched ? theme.accent : theme.background }]}>
-            {e.watched ? <Ionicons name="checkmark" size={13} color="#fff" /> : null}
+            {e.watched ? <Ionicons name="checkmark" size={13} color={theme.onAccent} /> : null}
           </View>
           <ThemedText type="caption" themeColor="textSecondary" style={styles.epCode}>
             S{e.season}E{e.number}

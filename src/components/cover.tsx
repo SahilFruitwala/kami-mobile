@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
 
-import { Fonts } from '@/constants/theme';
+import { Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ThemedText } from './themed-text';
 
@@ -14,7 +14,7 @@ export function Cover({ item, width, dimmed }: { item: { title: string; imageUrl
       {item.imageUrl ? (
         <Image source={item.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityLabel={`Cover of ${item.title}`} transition={150} />
       ) : (
-        <ThemedText style={{ fontFamily: Fonts.serif, fontSize: width * 0.42, lineHeight: width * 0.55, color: theme.textSecondary }}>
+        <ThemedText style={{ fontFamily: Type.display, fontSize: width * 0.42, lineHeight: width * 0.55, color: theme.textSecondary }}>
           {item.title.charAt(0)}
         </ThemedText>
       )}

@@ -288,12 +288,15 @@ ${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidd
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   -webkit-tap-highlight-color: transparent;
 }
-.kami-page { max-width: 680px; margin: 0 auto; padding: 8px 24px 0; box-sizing: border-box; }
+.kami-page { max-width: 640px; margin: 0 auto; padding: 8px 24px 0; box-sizing: border-box; animation: kami-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes kami-in { from { opacity: 0; filter: blur(8px); transform: translateY(12px); } to { opacity: 1; filter: none; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .kami-page { animation: kami-fade 150ms linear both; } }
+@keyframes kami-fade { from { opacity: 0; } }
 .kami-byline { margin: 8px 0 4px; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--muted); }
 .kami-byline a { color: inherit; text-decoration: none; }
 .kami-title {
-  margin: 0 0 24px; font-family: var(--font); font-weight: 700;
-  font-size: calc(var(--size) + 12px); line-height: 1.2; letter-spacing: -0.01em;
+  margin: 0 0 28px; font-family: var(--font); font-weight: 500;
+  font-size: calc(var(--size) + 14px); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance;
 }
 .kami-muted { color: var(--muted); font-family: var(--font); font-size: var(--size); }
 .kami-body {
@@ -307,7 +310,10 @@ ${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidd
 .kami-body ul, .kami-body ol { padding-left: 1.4em; }
 .kami-body li { margin: 0.3em 0; }
 .kami-body blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid var(--border); font-style: italic; }
-.kami-body a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; -webkit-touch-callout: none; }
+.kami-body > p:first-of-type::first-letter {
+  float: left; margin: 0.08em 0.1em 0 0; font-size: 3.4em; font-weight: 400; line-height: 0.82; color: var(--accent);
+}
+.kami-body a { color: inherit; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 2px; -webkit-touch-callout: none; }
 .kami-body img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; border-radius: 8px; -webkit-touch-callout: none; }
 .kami-body img:not([src]) { min-height: 120px; width: 100%; background: var(--element); }
 .kami-body figcaption { font-size: 0.8em; color: var(--muted); text-align: center; }
@@ -327,7 +333,7 @@ ${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidd
 .kami-end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .kami-end-button {
   appearance: none; border: 1px solid var(--border); background: var(--element); color: var(--text);
-  font: 600 14px/1 -apple-system, system-ui, sans-serif; padding: 12px 16px; border-radius: 12px; min-height: 44px;
+  font: 500 14px/1 -apple-system, system-ui, sans-serif; padding: 12px 18px; border-radius: 999px; min-height: 44px;
 }
 .kami-end-button:active { opacity: 0.6; }
 `;

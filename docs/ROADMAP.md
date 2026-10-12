@@ -23,7 +23,9 @@
 - [x] **Shelves on the API:** use `api/shelves.ts` + `api/lookup.ts`; map `planned/active` ↔ `to_try/in_progress` and `series` ↔ `tv` in the API layer; lookup-to-add flow; seasons and watch providers from the API.
 - [x] **Reader prefs** moved to `src/lib/prefs.ts` ("Reset demo data" removed).
 - [x] Delete `store.ts`, `seed.ts`, `types.ts` once Shelves is on the API.
-- [ ] **Paper tones & fonts:** reconcile paper/white/sepia/night with pale/aged/sumi; ship font files (`assets/fonts/`). Reader now offers Serif / Book / Sans / Mono from system font stacks.
+- [x] **Gloss design** (web's theme): tokens, Newsreader + Inter bundled, pill controls, page headers; Library as a tag bookshelf with Tags and List views; Shelves as VHS / DVD / book / gift spines; paper tones now Pale / Aged / Sumi / White like the web reader.
+- [ ] Reader fonts in the DOM component are still system stacks (Serif / Book / Sans / Mono); bundling Newsreader / Literata there needs `@font-face` with asset URIs.
+- [ ] Web AI features (summaries, Ask your library, auto-tag, recap, shelf suggestions) not yet on mobile.
 - [x] **Capture:** `expo-sharing` share extension (iOS) + `SEND text/plain` intent (Android), routed by `src/app/+native-intent.tsx` to `share.tsx`; `kamimobile://save?url=` deep link (`save.tsx`); clipboard banner on Library; bulk paste (≤50 URLs → `/api/library/bulk`). Needs a dev build; on iOS the App Group `group.com.sahilfruitwala.kami` is registered by EAS. Saves confirm with a toast + Undo ("Already in your library" for duplicates).
 - [x] **Sync issues screen** (`src/app/sync-issues.tsx`): Retry / Discard per op and for all.
 - [x] **Library:** pull-to-refresh, swipe archive/favourite, Folders & tags screen (folder CRUD, tag rename/delete everywhere), offline banner, skeleton rows while loading.
