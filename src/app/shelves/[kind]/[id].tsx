@@ -83,13 +83,10 @@ function Detail({
   const theme = useTheme();
   const { item } = detail;
   const tab = detail.type;
-  const actions = useShelfItemActions(tab, {
-    id: item.id,
-    title: item.title,
-    status: item.status,
-    episodesWatched: detail.type === 'tv' ? detail.item.episodesWatched : null,
-  });
-  const { labels, busy } = actions;
+  const actions = useShelfItemActions(tab);
+  const target = { id: item.id, title: item.title, status: item.status, episodesWatched: detail.type === 'tv' ? detail.item.episodesWatched : null };
+  const { labels } = actions;
+  const busy = actions.isBusy(item.id);
 
   const isDone = item.status === 'done';
   const isActive = item.status === 'in_progress';
@@ -143,22 +140,22 @@ function Detail({
               icon="refresh"
               label={tab === 'book' ? 'Resume reading' : 'Resume watching'}
               disabled={busy}
-              onPress={() => actions.setAbandoned(false)}
+              onPress={() => actions.setAbandoned(target, false)}
             />
           ) : (
             <>
               {!isDone && !isActive && tab === 'book' ? (
-                <Button icon="book-outline" kind="plain" label="Start reading" disabled={busy} onPress={actions.startReading} />
+                <Button icon="book-outline" kind="plain" label="Start reading" disabled={busy} onPress={() => actions.startReading(target)} />
               ) : null}
               {isDone || isActive ? (
                 <Button
                   kind="plain"
                   label={isActive && tab === 'tv' ? 'Clear progress' : labels.markTry}
                   disabled={busy}
-                  onPress={() => actions.setDone(false)}
+                  onPress={() => actions.setDone(target, false)}
                 />
               ) : null}
-              {isDone ? null : <Button icon="checkmark" label={labels.markDone} disabled={busy} onPress={() => actions.setDone(true)} />}
+              {isDone ? null : <Button icon="checkmark" label={labels.markDone} disabled={busy} onPress={() => actions.setDone(target, true)} />}
             </>
           )}
           {link ? <Button icon="open-outline" kind="plain" label="Open reference" onPress={() => WebBrowser.openBrowserAsync(link)} /> : null}
@@ -168,10 +165,10 @@ function Detail({
               kind="plain"
               label={tab === 'book' ? 'Abandon book' : 'Drop series'}
               disabled={busy}
-              onPress={() => actions.setAbandoned(true)}
+              onPress={() => actions.setAbandoned(target, true)}
             />
           ) : null}
-          <Button icon="trash-outline" kind="danger" label="Remove" disabled={busy} onPress={() => actions.remove(onRemoved)} />
+          <Button icon="trash-outline" kind="danger" label="Remove" disabled={busy} onPress={() => actions.remove(target, onRemoved)} />
         </View>
 
         {item.overview ? (

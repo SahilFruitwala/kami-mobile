@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Cover } from '@/components/cover';
@@ -34,6 +34,7 @@ function Shelves() {
 
   const counts = useShelfCounts();
   const list = useShelfItems(tab, status, q);
+  const actions = useShelfItemActions(tab);
   const items = list.data?.pages.flat() ?? [];
   const label = SHELF_TABS.find((t) => t.tab === tab)!.label;
 
@@ -93,15 +94,24 @@ function Shelves() {
             />
           )
         }
-        renderItem={({ item }) => <Row tab={tab} item={item} />}
+        renderItem={({ item }) => (
+          <Row tab={tab} item={item} busy={actions.isBusy(item.id)} onSetDone={actions.setDone} onRemove={actions.remove} />
+        )}
       />
     </Screen>
   );
 }
 
-function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
+type RowProps = {
+  tab: ShelfTab;
+  item: ShelfCard;
+  busy: boolean;
+  onSetDone: (item: ShelfCard, done: boolean) => void;
+  onRemove: (item: ShelfCard) => void;
+};
+
+const Row = memo(function Row({ tab, item, busy, onSetDone, onRemove }: RowProps) {
   const theme = useTheme();
-  const { setDone, remove, busy } = useShelfItemActions(tab, item);
   const detail = hasDetail(tab);
   const done = item.status === 'done';
   const sub = item.subtitle ?? (item.year ? String(item.year) : null);
@@ -125,7 +135,7 @@ function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
         accessibilityRole="button"
         accessibilityHint={detail ? 'Opens details. Long press to remove.' : 'Long press to remove'}
         onPress={detail ? () => router.push(`/shelves/${SHELF_SEGMENTS[tab]}/${item.id}` as Href) : undefined}
-        onLongPress={() => remove()}
+        onLongPress={() => onRemove(item)}
         style={({ pressed }) => [styles.main, { opacity: pressed && detail ? 0.6 : 1 }]}>
         <Cover item={item} width={44} dimmed={item.status === 'abandoned'} />
         <View style={styles.text}>
@@ -149,10 +159,10 @@ function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
           ) : null}
         </View>
       </Pressable>
-      <Chip label={statusText(tab, item.status)} selected={done} onPress={busy ? undefined : () => setDone(!done)} />
+      <Chip label={statusText(tab, item.status)} selected={done} onPress={busy ? undefined : () => onSetDone(item, !done)} />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   grow: { flexGrow: 1 },
