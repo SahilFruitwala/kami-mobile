@@ -4,18 +4,17 @@ import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-nativ
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Screen, Sheet } from '@/components/ui';
-import { HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
+import { HIGHLIGHT_INKS, HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useDbQuery } from '@/hooks/use-library';
-import { listAllHighlights, type VaultHighlight } from '@/lib/db/items';
+import { useAllHighlights } from '@/hooks/use-library';
+import type { VaultHighlight } from '@/lib/db/items';
+import { capitalize } from '@/lib/format';
 import { removeHighlight, updateHighlight } from '@/lib/library-actions';
 
-const INKS = Object.keys(HighlightSwatches) as HighlightColor[];
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 export default function VaultScreen() {
   const theme = useTheme();
-  const { data, error } = useDbQuery(listAllHighlights, []);
+  const { data, error } = useAllHighlights();
   const [ink, setInk] = useState<HighlightColor | null>(null);
   const [query, setQuery] = useState('');
   const [edit, setEdit] = useState<VaultHighlight | null>(null);
@@ -37,8 +36,8 @@ export default function VaultScreen() {
         <Field placeholder="Search highlights" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
       </View>
       <ChipRow>
-        {INKS.map((c) => (
-          <Chip key={c} label={cap(c)} selected={ink === c} onPress={() => setInk(ink === c ? null : c)} />
+        {HIGHLIGHT_INKS.map((c) => (
+          <Chip key={c} label={capitalize(c)} selected={ink === c} onPress={() => setInk(ink === c ? null : c)} />
         ))}
       </ChipRow>
       <FlatList
@@ -80,8 +79,8 @@ export default function VaultScreen() {
       />
       <Sheet visible={!!edit} onClose={() => setEdit(null)} title="Edit highlight">
         <ChipRow>
-          {INKS.map((c) => (
-            <Chip key={c} label={cap(c)} selected={edit?.color === c} onPress={() => edit && setEdit({ ...edit, color: c })} />
+          {HIGHLIGHT_INKS.map((c) => (
+            <Chip key={c} label={capitalize(c)} selected={edit?.color === c} onPress={() => edit && setEdit({ ...edit, color: c })} />
           ))}
         </ChipRow>
         <Field placeholder="Note" value={note} onChangeText={setNote} multiline />

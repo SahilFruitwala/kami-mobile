@@ -4,14 +4,16 @@ import { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ExtractForm } from '@/components/extract-form';
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Empty, IconButton, NeedsAccount, Notice, Sheet, timeAgo } from '@/components/ui';
+import { Button, Empty, IconButton, Notice, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useExtractsOverview } from '@/hooks/use-extracts';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
 import type { ExtractSource } from '@/lib/api/extracts';
 import { serverReady } from '@/lib/server-ready';
-import { describeError } from '@/lib/api/errors';
+import { timeAgo } from '@/lib/format';
 
 /** Saved pages + questions that Firecrawl answers on demand (web `/extracts`). */
 export default function ExtractsScreen() {
@@ -21,7 +23,9 @@ export default function ExtractsScreen() {
       <Stack.Screen
         options={{ headerRight: () => (serverReady ? <IconButton name="add-circle-outline" label="New extract" onPress={() => setCreating(true)} /> : null) }}
       />
-      {serverReady ? <Sources onNew={() => setCreating(true)} /> : <NeedsAccount what="Extracts" />}
+      <RequireServer what="Extracts">
+        <Sources onNew={() => setCreating(true)} />
+      </RequireServer>
       <Sheet visible={creating} onClose={() => setCreating(false)} title="New extract">
         {creating ? (
           <ExtractForm
@@ -91,7 +95,7 @@ function SourceCard({ source }: { source: ExtractSource }) {
         </ThemedText>
         {source.pending ? (
           <View style={[styles.badge, { backgroundColor: theme.accent }]}>
-            <ThemedText type="caption" style={styles.badgeText}>
+            <ThemedText type="caption" style={[styles.badgeText, { color: theme.onAccent }]}>
               REVIEW
             </ThemedText>
           </View>
@@ -115,6 +119,6 @@ const styles = StyleSheet.create({
   card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: Spacing.three, gap: Spacing.one },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 },
-  badgeText: { color: '#fff', fontWeight: '700' },
+  badgeText: { fontWeight: '700' },
   cta: { alignSelf: 'center', marginBottom: Spacing.six },
 });

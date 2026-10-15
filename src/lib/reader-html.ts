@@ -95,6 +95,15 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
 
 export type PaintableHighlight = { id: string; text: string; color: string };
 
+/**
+ * A value-equality key for a highlight list. Both sides of the DOM bridge use it: props arrive as
+ * fresh objects on every render, so identity can't tell whether anything needs re-painting.
+ */
+export const highlightsKey = (highlights: readonly PaintableHighlight[]) => JSON.stringify(highlights.map((h) => [h.id, h.text, h.color]));
+
+export const fromHighlightsKey = (key: string): PaintableHighlight[] =>
+  (JSON.parse(key) as string[][]).map(([id, text, color]) => ({ id, text, color }));
+
 const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function textNodes(root: Element): Text[] {

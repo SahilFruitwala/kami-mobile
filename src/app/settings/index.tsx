@@ -6,20 +6,19 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Alert } from 'react-native';
 
+import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { showToast } from '@/components/toast';
-import { timeAgo } from '@/components/ui';
-import { paperLabel } from '@/constants/theme';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
-import { AccountRows } from '@/lib/auth/account';
+import { describeError } from '@/lib/api/errors';
 import { authEnabled } from '@/lib/auth/provider';
 import { exportLibrary } from '@/lib/export';
 import { usePrefs, type ThemePref } from '@/lib/prefs';
 import { serverReady } from '@/lib/server-ready';
 import { clearImageCache, imageCacheSize } from '@/lib/reader-images';
 import { redownloadLibrary, syncNow } from '@/lib/sync/bootstrap';
-import { describeError } from '@/lib/api/errors';
+import { capitalize, timeAgo } from '@/lib/format';
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -60,7 +59,7 @@ export default function SettingsScreen() {
         </ControlRow>
         <LinkRow
           title="Reader"
-          value={`${paperLabel(prefs.paper)} · ${prefs.fontSize} pt`}
+          value={`${capitalize(prefs.paper)} · ${prefs.fontSize} pt`}
           onPress={() => router.push('/settings/reader')}
         />
       </Section>

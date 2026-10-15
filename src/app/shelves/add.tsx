@@ -9,12 +9,11 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Field, IconButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
-import { useLookup, useShelfMutations } from '@/hooks/use-shelves';
+import { useLinkPreview, useLookup, useShelfMutations } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
-import { lookupApi } from '@/lib/api/lookup';
+import { describeError, isNotConfigured } from '@/lib/api/errors';
 import type { LookupResult, ShelfDuplicate, ShelfTab } from '@/lib/api/types';
 import { statusLabels, tabFromSegment } from '@/lib/shelves';
-import { describeError, isNotConfigured } from '@/lib/api/errors';
 
 const TYPES: { tab: ShelfTab; label: string; hint: string }[] = [
   { tab: 'movie', label: 'Movie', hint: 'Search movies by title' },
@@ -40,9 +39,9 @@ export default function AddShelfScreen() {
   const [metadata, setMetadata] = useState<Record<string, string>>({});
   const [duplicates, setDuplicates] = useState<ShelfDuplicate[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [fetchingLink, setFetchingLink] = useState(false);
 
   const m = useShelfMutations();
+  const preview = useLinkPreview();
   const lookup = useLookup(tab, manual ? '' : debounced);
   const type = TYPES.find((t) => t.tab === tab)!;
   const labels = statusLabels(tab);
@@ -77,11 +76,10 @@ export default function AddShelfScreen() {
 
   const fetchByUrl = async () => {
     const raw = query.trim();
-    if (!raw || fetchingLink) return;
-    setFetchingLink(true);
+    if (!raw || preview.isPending) return;
     setError(null);
     try {
-      const r = await lookupApi.link(raw);
+      const r = await preview.mutateAsync(raw);
       if (r) pick(r);
       else {
         setManual(true);
@@ -92,8 +90,6 @@ export default function AddShelfScreen() {
       setManual(true);
       setLink(raw);
       setError("Couldn't read that page — fill in the details instead.");
-    } finally {
-      setFetchingLink(false);
     }
   };
 
@@ -155,7 +151,7 @@ export default function AddShelfScreen() {
                     onSubmitEditing={fetchByUrl}
                     style={styles.flex}
                   />
-                  <Button label={fetchingLink ? 'Reading…' : 'Fetch'} onPress={fetchByUrl} disabled={!query.trim() || fetchingLink} />
+                  <Button label={preview.isPending ? 'Reading…' : 'Fetch'} onPress={fetchByUrl} disabled={!query.trim() || preview.isPending} />
                 </View>
               ) : (
                 <Field autoFocus placeholder={type.hint} value={query} onChangeText={setQuery} autoCapitalize="words" returnKeyType="search" />

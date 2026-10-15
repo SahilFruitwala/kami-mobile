@@ -86,19 +86,25 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
 
 /* ---------- change notifications ---------- */
 
-type Listener = () => void;
+/** Tables a change notification can name; listeners only re-run for the tables they read. */
+export type DbTable = 'items' | 'folders' | 'progress' | 'outbox' | 'meta';
+export const ALL_TABLES: readonly DbTable[] = ['items', 'folders', 'progress', 'outbox', 'meta'];
+
+type Listener = { fn: () => void; tables: readonly DbTable[] };
 const listeners = new Set<Listener>();
 
-/** Subscribe to any local data change (items, folders, outbox). Returns an unsubscribe fn. */
-export function onDbChange(fn: Listener): () => void {
-  listeners.add(fn);
+/** Subscribe to changes in `tables` (default: any table). Returns an unsubscribe fn. */
+export function onDbChange(fn: () => void, tables: readonly DbTable[] = ALL_TABLES): () => void {
+  const listener = { fn, tables };
+  listeners.add(listener);
   return () => {
-    listeners.delete(fn);
+    listeners.delete(listener);
   };
 }
 
-export function notifyDbChange() {
-  for (const fn of listeners) fn();
+/** Tell subscribers that rows in `tables` changed. */
+export function notifyDbChange(tables: readonly DbTable[]) {
+  for (const l of listeners) if (l.tables.some((t) => tables.includes(t))) l.fn();
 }
 
 /* ---------- meta (small key/value in the same db) ---------- */
@@ -111,7 +117,7 @@ export async function getMeta(key: string): Promise<string | null> {
 export async function setMeta(key: string, value: string) {
   const db = await getDb();
   await db.runAsync('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
-  notifyDbChange();
+  notifyDbChange(['meta']);
 }
 
 /** Wipe every user table (sign-out / account switch). */
@@ -120,5 +126,5 @@ export async function clearAllData() {
   await db.withTransactionAsync(async () => {
     await db.execAsync('DELETE FROM items; DELETE FROM folders; DELETE FROM progress; DELETE FROM outbox; DELETE FROM meta;');
   });
-  notifyDbChange();
+  notifyDbChange(ALL_TABLES);
 }

@@ -1,7 +1,7 @@
-import type { Article } from "./types";
-import { http, seg } from "./client";
+import type { Article } from './types';
+import { http, seg } from './client';
 
-export type FeedKind = "rss" | "email";
+export type FeedKind = 'rss' | 'email';
 
 export type FeedSummary = {
   id: string;
@@ -26,7 +26,7 @@ export type NewsletterInbox = {
 
 export type FeedsOverview = { feeds: FeedSummary[]; inbox: NewsletterInbox };
 
-export type FeedEntryView = "unread" | "all" | "saved";
+export type FeedEntryView = 'unread' | 'all' | 'saved';
 
 export type FeedEntry = {
   id: string;
@@ -39,7 +39,7 @@ export type FeedEntry = {
   excerpt: string;
   imageUrl: string | null;
   publishedAt: number;
-  state: "read" | "saved" | null;
+  state: 'read' | 'saved' | null;
 };
 
 export type FeedEntryCursor = { at: number; id: string };
@@ -62,10 +62,10 @@ const feed = (id: string) => `/api/feeds/${seg(id)}`;
 const entry = (id: string) => `/api/feeds/entries/${seg(id)}`;
 
 export const feedsApi = {
-  overview: () => http.get<FeedsOverview>("/api/feeds"),
+  overview: () => http.get<FeedsOverview>('/api/feeds'),
 
   /** Subscribe by feed URL or any page that advertises one. */
-  add: (url: string) => http.post<{ feed: FeedSummary; added: boolean }>("/api/feeds", { url }),
+  add: (url: string) => http.post<{ feed: FeedSummary; added: boolean }>('/api/feeds', { url }),
 
   rename: (id: string, title: string | null) => http.patch<void>(feed(id), { title }),
 
@@ -73,7 +73,7 @@ export const feedsApi = {
 
   /** Fetch this user's feeds (or one feed) now, one bounded batch per call. */
   refresh: (opts: { force?: boolean; feedId?: string } = {}) =>
-    http.post<RefreshResult>("/api/feeds/refresh", opts),
+    http.post<RefreshResult>('/api/feeds/refresh', opts),
 
   entries: (opts: {
     view: FeedEntryView;
@@ -81,7 +81,7 @@ export const feedsApi = {
     cursor?: FeedEntryCursor | null;
     limit?: number;
   }) =>
-    http.get<FeedEntryPage>("/api/feeds/entries", {
+    http.get<FeedEntryPage>('/api/feeds/entries', {
       view: opts.view,
       feedId: opts.feedId,
       cursorAt: opts.cursor?.at,
@@ -89,18 +89,18 @@ export const feedsApi = {
       limit: opts.limit,
     }),
 
-  markRead: (ids: string[]) => http.post<void>("/api/feeds/entries/read", { ids }),
+  markRead: (ids: string[]) => http.post<void>('/api/feeds/entries/read', { ids }),
 
-  markAllRead: (feedId?: string) => http.post<void>("/api/feeds/entries/read-all", { feedId }),
+  markAllRead: (feedId?: string) => http.post<void>('/api/feeds/entries/read-all', { feedId }),
 
   /** Build a library article from an entry (feed body, or a page fetch when the feed only has a teaser). */
   article: (id: string) => http.post<EntryArticleResult>(`${entry(id)}/article`),
 
   /** Create (or, with `rotate`, replace) the private newsletter address. */
-  inbox: (rotate = false) => http.post<NewsletterInbox>("/api/feeds/inbox", { rotate }),
+  inbox: (rotate = false) => http.post<NewsletterInbox>('/api/feeds/inbox', { rotate }),
 
   importOpml: (opml: string) =>
-    http.post<{ added: number; skipped: number }>("/api/feeds/opml", { opml }),
+    http.post<{ added: number; skipped: number }>('/api/feeds/opml', { opml }),
 
-  exportOpmlUrl: "/api/feeds/opml",
+  exportOpmlUrl: '/api/feeds/opml',
 };

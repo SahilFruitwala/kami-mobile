@@ -42,10 +42,17 @@ export type Prefs = {
   ink: HighlightColorId;
   /** The welcome pages have been seen on this device. */
   onboarded: boolean;
+  /** Model last picked for the trip agent; null = the server's default. */
+  tripModel: string | null;
 };
 
 export const FONT_SIZE = { min: 14, max: 30 } as const;
 export const TTS_RATE = { min: 0.5, max: 2 } as const;
+export const LINE_HEIGHTS = [
+  { label: 'Tight', value: 1.4 },
+  { label: 'Normal', value: 1.6 },
+  { label: 'Roomy', value: 1.8 },
+] as const;
 
 const defaults: Prefs = {
   theme: 'system',
@@ -61,7 +68,10 @@ const defaults: Prefs = {
   offlineImages: true,
   ink: 'vermilion',
   onboarded: false,
+  tripModel: null,
 };
+
+const LEGACY_TRIP_MODEL_KEY = 'kami-trip-model';
 
 function applyTheme(pref: ThemePref) {
   Appearance.setColorScheme(pref === 'system' ? 'unspecified' : pref);
@@ -93,6 +103,8 @@ export const usePrefs = create<State>()(
         const { serif, ...rest } = saved;
         // v1 stored a serif on/off switch; anyone upgrading has already been through onboarding.
         const legacy: Partial<Prefs> = serif === undefined ? {} : { font: serif ? 'serif' : 'sans', onboarded: true };
+        // The trip agent's model used to live under its own key.
+        if (rest.tripModel === undefined) legacy.tripModel = storage.getItem(LEGACY_TRIP_MODEL_KEY);
         return { ...current, prefs: { ...defaults, ...legacy, ...rest } };
       },
       onRehydrateStorage: () => (state) => {

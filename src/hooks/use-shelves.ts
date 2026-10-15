@@ -15,11 +15,18 @@ export const shelfKeys = {
   pageCount: (id: string) => ['shelves', 'page-count', id] as const,
 };
 
+/** Title / link lookups (TMDB, Open Library, link previews). Kept apart from `shelves` so writes don't refetch them. */
+export const lookupKeys = {
+  search: (tab: ShelfTab, query: string) => ['lookup', 'search', tab, query] as const,
+  watchProviders: (kind: 'movie' | 'tv', tmdbId: string | null) => ['lookup', 'watch-providers', kind, tmdbId] as const,
+};
+
 /** Everything shelf-shaped is cheap to refetch; any write refreshes it all (web `invalidateShelves`). */
 export const invalidateShelves = (qc: QueryClient) => qc.invalidateQueries({ queryKey: shelfKeys.all });
 
 const PAGE = 30;
 const LOOKUP_STALE = 10 * 60_000;
+const EPISODES_STALE = 60 * 60_000;
 
 export const useShelfCounts = () => useQuery({ queryKey: shelfKeys.counts(), queryFn: shelvesApi.counts, enabled: serverReady });
 
@@ -41,7 +48,7 @@ export function useShelfDetail(tab: ShelfTab, id: string) {
 export function useLookup(tab: ShelfTab, query: string) {
   const q = query.trim();
   return useQuery({
-    queryKey: ['lookup', tab, q],
+    queryKey: lookupKeys.search(tab, q),
     queryFn: () => (tab === 'book' ? lookupApi.books(q) : lookupApi.tmdb(q, tab === 'tv' ? 'tv' : 'movie')),
     enabled: serverReady && tab !== 'wishlist' && q.length >= 2,
     staleTime: LOOKUP_STALE,
@@ -50,7 +57,7 @@ export function useLookup(tab: ShelfTab, query: string) {
 
 export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
   return useQuery({
-    queryKey: ['watch-providers', kind, tmdbId],
+    queryKey: lookupKeys.watchProviders(kind, tmdbId),
     queryFn: () => lookupApi.watchProviders(tmdbId!, kind),
     enabled: serverReady && !!tmdbId,
     staleTime: 12 * 60 * 60_000,
@@ -58,7 +65,7 @@ export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
 }
 
 export function useShowSeasons(id: string) {
-  return useQuery({ queryKey: shelfKeys.seasons(id), queryFn: () => shelvesApi.tv.seasons(id), enabled: serverReady, staleTime: 60 * 60_000 });
+  return useQuery({ queryKey: shelfKeys.seasons(id), queryFn: () => shelvesApi.tv.seasons(id), enabled: serverReady, staleTime: EPISODES_STALE });
 }
 
 export function useSeasonEpisodes(id: string, season: number | null) {
@@ -66,7 +73,7 @@ export function useSeasonEpisodes(id: string, season: number | null) {
     queryKey: shelfKeys.episodes(id, season ?? -1),
     queryFn: () => shelvesApi.tv.episodes(id, season!),
     enabled: serverReady && season != null,
-    staleTime: 60 * 60_000,
+    staleTime: EPISODES_STALE,
   });
 }
 
@@ -85,6 +92,25 @@ export function useBookPageCount(id: string, enabled: boolean) {
     retry: false,
   });
 }
+
+/** Mark a whole season watched or unwatched. Reads its episode numbers through the cache, then sends them. */
+export function useMarkSeason(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ season, watched }: { season: number; watched: boolean }) => {
+      const episodes = await qc.fetchQuery({
+        queryKey: shelfKeys.episodes(id, season),
+        queryFn: () => shelvesApi.tv.episodes(id, season),
+        staleTime: EPISODES_STALE,
+      });
+      await shelvesApi.tv.setSeasonWatched(id, season, episodes.map((e) => e.number), watched);
+    },
+    onSettled: () => invalidateShelves(qc),
+  });
+}
+
+/** Read a product page for the wishlist (title, image, price…); null when nothing usable was found. */
+export const useLinkPreview = () => useMutation({ mutationFn: (url: string) => lookupApi.link(url) });
 
 export function useShelfMutations() {
   const qc = useQueryClient();

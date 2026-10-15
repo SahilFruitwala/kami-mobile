@@ -1,12 +1,13 @@
 import { FlatList, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button, Empty, Notice, timeAgo } from '@/components/ui';
+import { Button, Empty, Notice } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useFailedWrites, usePendingWrites } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
 import { serverReady } from '@/lib/server-ready';
 import { discardFailed, retryFailed, type FailedRow } from '@/lib/db/outbox';
+import { timeAgo } from '@/lib/format';
 import { describeOp } from '@/lib/sync/describe-op';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 

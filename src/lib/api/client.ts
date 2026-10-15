@@ -66,42 +66,71 @@ export async function authHeaders(extra?: Record<string, string>, opts?: { fresh
   return { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra };
 }
 
-async function request<T>(method: string, path: string, opts: { query?: Query; body?: unknown; signal?: AbortSignal } = {}, retried = false): Promise<T> {
+type SendOptions = {
+  query?: Query;
+  body?: unknown;
+  signal?: AbortSignal;
+  accept?: string;
+  /** Abort if no response has arrived by then; 0 = no limit (streams manage their own idle timeout). */
+  timeoutMs?: number;
+};
+
+/** The server's user-facing `{ error }` text, or a generic line. */
+async function errorFrom(res: Awaited<ReturnType<typeof fetch>>): Promise<ApiError> {
+  const payload: unknown = await res.json().catch(() => null);
+  const message =
+    payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
+      ? payload.error
+      : `Request failed (${res.status}).`;
+  const retryAfter = Number(res.headers.get('retry-after')) || undefined;
+  return new ApiError(res.status, message, retryAfter);
+}
+
+/**
+ * Fetch with auth, timeout and caller cancellation. Resolves with any 2xx response; retries a 401
+ * once with a fresh token; otherwise throws `ApiError` (non-2xx) or `NetworkError` (no response).
+ */
+async function send(method: string, path: string, opts: SendOptions, retried = false): Promise<Awaited<ReturnType<typeof fetch>>> {
   if (!API_URL) throw new Error('EXPO_PUBLIC_API_URL is not set');
   const hasBody = opts.body !== undefined;
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS);
-  opts.signal?.addEventListener('abort', () => timeout.abort());
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
+  const timer = timeoutMs > 0 ? setTimeout(abort, timeoutMs) : undefined;
+  if (opts.signal?.aborted) abort();
+  else opts.signal?.addEventListener('abort', abort);
 
   let res: Awaited<ReturnType<typeof fetch>>;
   try {
+    const headers = await authHeaders(
+      { ...(opts.accept ? { accept: opts.accept } : {}), ...(hasBody ? { 'content-type': 'application/json' } : {}) },
+      { fresh: retried },
+    );
     res = await fetch(buildUrl(path, opts.query), {
       method,
-      headers: await authHeaders(hasBody ? { 'content-type': 'application/json' } : undefined, { fresh: retried }),
+      headers,
       body: hasBody ? JSON.stringify(opts.body) : undefined,
-      signal: timeout.signal,
+      signal: controller.signal,
     });
   } catch {
     throw new NetworkError();
   } finally {
     clearTimeout(timer);
+    // Streams keep the link so the caller can still cancel while the body is read.
+    if (timeoutMs > 0) opts.signal?.removeEventListener('abort', abort);
   }
 
-  if (res.status === 204) return undefined as T;
+  if (res.ok) return res;
   // The cached token may have expired in flight: retry once with a freshly minted one.
-  if (res.status === 401 && !retried) return request<T>(method, path, opts, true);
+  if (res.status === 401 && !retried) return send(method, path, opts, true);
+  if (res.status === 401) onUnauthorized?.();
+  throw await errorFrom(res);
+}
 
-  const payload: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const message =
-      payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
-        ? payload.error
-        : `Request failed (${res.status}).`;
-    if (res.status === 401) onUnauthorized?.();
-    const retryAfter = Number(res.headers.get('retry-after')) || undefined;
-    throw new ApiError(res.status, message, retryAfter);
-  }
-  return payload as T;
+async function request<T>(method: string, path: string, opts: SendOptions = {}): Promise<T> {
+  const res = await send(method, path, opts);
+  if (res.status === 204) return undefined as T;
+  return (await res.json().catch(() => null)) as T;
 }
 
 /** Encode one dynamic path segment. */
@@ -109,10 +138,16 @@ export const seg = (value: string | number) => encodeURIComponent(String(value))
 
 export const http = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>('GET', path, { query, signal }),
-  post: <T>(path: string, body: unknown = {}) => request<T>('POST', path, { body }),
-  put: <T>(path: string, body: unknown = {}) => request<T>('PUT', path, { body }),
-  patch: <T>(path: string, body: unknown = {}) => request<T>('PATCH', path, { body }),
-  delete: <T>(path: string) => request<T>('DELETE', path),
+  post: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => request<T>('POST', path, { body, signal }),
+  put: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => request<T>('PUT', path, { body, signal }),
+  patch: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => request<T>('PATCH', path, { body, signal }),
+  delete: <T>(path: string, signal?: AbortSignal) => request<T>('DELETE', path, { signal }),
+  /**
+   * POST and hand back the open response for the caller to read (server-sent events). Same auth,
+   * 401 retry and error mapping as every other call; no timeout — cancel through `signal`.
+   */
+  stream: (path: string, body: unknown, signal: AbortSignal) =>
+    send('POST', path, { body, signal, accept: 'text/event-stream', timeoutMs: 0 }),
 };
 
 /** Resolve a 404 to `null` (missing and not-yours look the same). */

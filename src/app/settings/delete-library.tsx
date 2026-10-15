@@ -7,8 +7,8 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { deleteLibraryEverywhere } from '@/lib/sync/bootstrap';
 import { describeError } from '@/lib/api/errors';
+import { deleteLibraryEverywhere } from '@/lib/sync/bootstrap';
 
 const PHRASE = 'DELETE';
 
