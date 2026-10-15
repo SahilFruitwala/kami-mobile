@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert } from 'react-native';
 
 import {
   tripsApi,
@@ -12,15 +11,12 @@ import {
   type TripPatch,
 } from '@/lib/api/trips';
 import { serverReady } from '@/lib/server-ready';
-import { describeError } from '@/lib/api/errors';
 
 export const tripKeys = {
   list: ['trips'] as const,
   detail: (id: string) => ['trip', id] as const,
   chat: (id: string) => ['trip-chat', id] as const,
 };
-
-const fail = (fallback: string) => (err: unknown) => Alert.alert(fallback, describeError(err));
 
 export const useTripsList = () => useQuery({ queryKey: tripKeys.list, queryFn: tripsApi.list, enabled: serverReady });
 
@@ -37,7 +33,7 @@ export function useCreateTrip() {
       qc.setQueryData(tripKeys.detail(trip.id), trip);
       void qc.invalidateQueries({ queryKey: tripKeys.list });
     },
-    onError: fail('Could not create that trip.'),
+    meta: { errorTitle: 'Could not create that trip.' },
   });
 }
 
@@ -50,29 +46,29 @@ export function useTripActions(tripId: string) {
   };
 
   return {
-    update: useMutation({ mutationFn: (patch: TripPatch) => tripsApi.update(tripId, patch), onSuccess: apply, onError: fail('Could not update the trip.') }),
+    update: useMutation({ mutationFn: (patch: TripPatch) => tripsApi.update(tripId, patch), onSuccess: apply, meta: { errorTitle: 'Could not update the trip.' } }),
     remove: useMutation({
       mutationFn: () => tripsApi.remove(tripId),
       onSuccess: () => {
         qc.removeQueries({ queryKey: tripKeys.detail(tripId) });
         void qc.invalidateQueries({ queryKey: tripKeys.list });
       },
-      onError: fail('Could not delete the trip.'),
+      meta: { errorTitle: 'Could not delete the trip.' },
     }),
-    addHotel: useMutation({ mutationFn: (input: TripHotelInput) => tripsApi.addHotel(tripId, input), onSuccess: apply, onError: fail('Could not add that hotel.') }),
+    addHotel: useMutation({ mutationFn: (input: TripHotelInput) => tripsApi.addHotel(tripId, input), onSuccess: apply, meta: { errorTitle: 'Could not add that hotel.' } }),
     updateHotel: useMutation({
       mutationFn: (v: { hotelId: string; patch: TripHotelPatch }) => tripsApi.updateHotel(tripId, v.hotelId, v.patch),
       onSuccess: apply,
-      onError: fail('Could not update that hotel.'),
+      meta: { errorTitle: 'Could not update that hotel.' },
     }),
-    removeHotel: useMutation({ mutationFn: (hotelId: string) => tripsApi.removeHotel(tripId, hotelId), onSuccess: apply, onError: fail('Could not remove that hotel.') }),
-    addItem: useMutation({ mutationFn: (input: TripItemInput) => tripsApi.addItem(tripId, input), onSuccess: apply, onError: fail('Could not add that plan.') }),
+    removeHotel: useMutation({ mutationFn: (hotelId: string) => tripsApi.removeHotel(tripId, hotelId), onSuccess: apply, meta: { errorTitle: 'Could not remove that hotel.' } }),
+    addItem: useMutation({ mutationFn: (input: TripItemInput) => tripsApi.addItem(tripId, input), onSuccess: apply, meta: { errorTitle: 'Could not add that plan.' } }),
     updateItem: useMutation({
       mutationFn: (v: { itemId: string; patch: TripItemPatch }) => tripsApi.updateItem(tripId, v.itemId, v.patch),
       onSuccess: apply,
-      onError: fail('Could not update that plan.'),
+      meta: { errorTitle: 'Could not update that plan.' },
     }),
-    removeItem: useMutation({ mutationFn: (itemId: string) => tripsApi.removeItem(tripId, itemId), onSuccess: apply, onError: fail('Could not remove that plan.') }),
+    removeItem: useMutation({ mutationFn: (itemId: string) => tripsApi.removeItem(tripId, itemId), onSuccess: apply, meta: { errorTitle: 'Could not remove that plan.' } }),
   };
 }
 export type TripActions = ReturnType<typeof useTripActions>;

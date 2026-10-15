@@ -1,7 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 
 import { articlesApi } from '@/lib/api/articles';
-import { API_URL, ApiError, NetworkError } from '@/lib/api/client';
+import { API_URL, ApiError } from '@/lib/api/client';
+import { isAuthError, isTransient } from '@/lib/api/errors';
 import { libraryApi } from '@/lib/api/library';
 import { HIGHLIGHT_NOTE_MAX, type Article, type Highlight, type HighlightColorId, type LibraryItem } from '@/lib/api/types';
 import {
@@ -101,7 +102,7 @@ export async function saveLink(raw: string): Promise<SaveResult> {
     const res = await articlesApi.extract(href);
     if (res.ok) item = articleToItem(res.article);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return { ok: false, error: 'Please sign in again.' };
+    if (isAuthError(e)) return { ok: false, error: 'Please sign in again.' };
     // network / rate limit / server error → fall back to a stub below
   }
   const pending = item === null;
@@ -136,7 +137,8 @@ export async function saveLinks(urls: string[]): Promise<BulkResult> {
     res.saved.forEach(keepImages);
     return { saved: res.saved.length, skipped: skipped + res.skipped.length, failed: res.errors };
   } catch (e) {
-    if (e instanceof ApiError && e.status !== 429 && e.status < 500) return { saved: 0, skipped, failed: fresh.map((url) => ({ url, error: e.message })) };
+    // Rejected outright (not a blip): every link fails with the server's reason.
+    if (e instanceof ApiError && !isTransient(e)) return { saved: 0, skipped, failed: fresh.map((url) => ({ url, error: e.message })) };
     let saved = 0;
     const failed: BulkResult['failed'] = [];
     for (const url of fresh) {
@@ -291,8 +293,6 @@ export async function removeFolder(id: string) {
 
 type BodyResult = { ok: true } | { ok: false; error: string; /** worth trying again later (offline, rate limit, server error) */ retry: boolean };
 
-const transient = (e: unknown) => e instanceof NetworkError || (e instanceof ApiError && (e.status === 429 || e.status >= 500));
-
 async function loadBody(id: string): Promise<BodyResult> {
   const item = await getItem(id);
   if (!item) return { ok: false, error: 'This article was deleted.', retry: false };
@@ -337,7 +337,7 @@ async function loadBody(id: string): Promise<BodyResult> {
     keepImages({ contentHtml: a.contentHtml, url: item.url });
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Could not fetch this article.', retry: transient(e) };
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not fetch this article.', retry: isTransient(e) };
   }
 }
 

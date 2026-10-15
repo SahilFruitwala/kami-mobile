@@ -11,7 +11,8 @@ import { Chip, ChipRow, Empty, IconButton, NeedsAccount } from '@/components/ui'
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { tripKeys, useTripChat } from '@/hooks/use-trips';
 import { useTheme } from '@/hooks/use-theme';
-import { ApiError, NetworkError } from '@/lib/api/client';
+import { NetworkError } from '@/lib/api/client';
+import { describeError } from '@/lib/api/errors';
 import { TRIP_WRITE_TOOLS, tripsApi, type TripChat, type UIMessage } from '@/lib/api/trips';
 import { serverReady } from '@/lib/server-ready';
 import { storage } from '@/lib/storage';
@@ -25,14 +26,10 @@ const EXAMPLES = [
   'Plan day 1 around the best cafés and a short hike.',
 ];
 
-function errorText(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 429) return `You've sent a lot of messages. Try again${err.retryAfter ? ` in ${Math.ceil(err.retryAfter / 60)} min` : ' later'}.`;
-    return err.message;
-  }
-  if (err instanceof NetworkError) return 'The connection dropped before the agent finished. It may still be working: reopen this chat in a minute to see its reply.';
-  return err instanceof Error && err.message ? err.message : 'The trip agent hit an error. Try again.';
-}
+const errorText = (err: unknown) =>
+  err instanceof NetworkError
+    ? 'The connection dropped before the agent finished. It may still be working: reopen this chat in a minute to see its reply.'
+    : describeError(err, 'The trip agent hit an error. Try again.');
 
 /** The trip agent: researches, then fills in the board (web `TripChat`). Replies stream in. */
 export default function TripChatScreen() {

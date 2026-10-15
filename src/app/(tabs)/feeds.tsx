@@ -15,8 +15,6 @@ import { serverReady } from '@/lib/server-ready';
 const VIEWS: FeedEntryView[] = ['unread', 'all', 'saved'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-const errorText = (e: unknown) => describeError(e, 'Something went wrong.');
-
 export default function FeedsScreen() {
   if (!serverReady) {
     return (
@@ -50,14 +48,14 @@ function FeedsList() {
   const save = useCallback(
     (e: FeedEntry) => {
       if (e.state === 'saved') return;
-      actions.save.mutate(e.id, { onError: (err) => Alert.alert('Could not save', errorText(err)) });
+      actions.save.mutate(e.id, { onError: (err) => Alert.alert('Could not save', describeError(err)) });
     },
     [actions.save],
   );
   const toggleRead = useCallback((e: FeedEntry) => e.state === null && actions.markRead.mutate([e.id]), [actions.markRead]);
 
   const refreshing = actions.refresh.isPending;
-  const refresh = () => actions.refresh.mutate({ feedId: feedId ?? undefined }, { onError: (err) => Alert.alert('Refresh failed', errorText(err)) });
+  const refresh = () => actions.refresh.mutate({ feedId: feedId ?? undefined }, { onError: (err) => Alert.alert('Refresh failed', describeError(err)) });
 
   return (
     <Screen
@@ -98,7 +96,7 @@ function FeedsList() {
           entries.isPending ? (
             <Empty icon="hourglass-outline" title="Loading…" />
           ) : entries.isError ? (
-            <Empty icon="alert-circle-outline" title="Could not load entries" hint={errorText(entries.error)} />
+            <Empty icon="alert-circle-outline" title="Could not load entries" hint={describeError(entries.error)} />
           ) : !feeds.length ? (
             <Empty icon="newspaper-outline" title="No feeds yet" hint="Tap + to follow a site, blog or newsletter." />
           ) : (
@@ -179,7 +177,7 @@ function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => v
       />
       {add.isError ? (
         <ThemedText type="small" selectable themeColor="danger">
-          {errorText(add.error)}
+          {describeError(add.error)}
         </ThemedText>
       ) : null}
       <Button label={add.isPending ? 'Finding feed…' : 'Add'} disabled={!url.trim() || add.isPending} onPress={submit} />
