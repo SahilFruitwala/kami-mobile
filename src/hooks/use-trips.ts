@@ -13,9 +13,10 @@ import {
 import { serverReady } from '@/lib/server-ready';
 
 export const tripKeys = {
-  list: ['trips'] as const,
-  detail: (id: string) => ['trip', id] as const,
-  chat: (id: string) => ['trip-chat', id] as const,
+  all: ['trips'] as const,
+  list: ['trips', 'list'] as const,
+  detail: (id: string) => ['trips', 'detail', id] as const,
+  chat: (id: string) => ['trips', 'chat', id] as const,
 };
 
 export const useTripsList = () => useQuery({ queryKey: tripKeys.list, queryFn: tripsApi.list, enabled: serverReady });

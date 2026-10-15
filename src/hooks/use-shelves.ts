@@ -15,6 +15,12 @@ export const shelfKeys = {
   pageCount: (id: string) => ['shelves', 'page-count', id] as const,
 };
 
+/** Title / link lookups (TMDB, Open Library, link previews). Kept apart from `shelves` so writes don't refetch them. */
+export const lookupKeys = {
+  search: (tab: ShelfTab, query: string) => ['lookup', 'search', tab, query] as const,
+  watchProviders: (kind: 'movie' | 'tv', tmdbId: string | null) => ['lookup', 'watch-providers', kind, tmdbId] as const,
+};
+
 /** Everything shelf-shaped is cheap to refetch; any write refreshes it all (web `invalidateShelves`). */
 export const invalidateShelves = (qc: QueryClient) => qc.invalidateQueries({ queryKey: shelfKeys.all });
 
@@ -42,7 +48,7 @@ export function useShelfDetail(tab: ShelfTab, id: string) {
 export function useLookup(tab: ShelfTab, query: string) {
   const q = query.trim();
   return useQuery({
-    queryKey: ['lookup', tab, q],
+    queryKey: lookupKeys.search(tab, q),
     queryFn: () => (tab === 'book' ? lookupApi.books(q) : lookupApi.tmdb(q, tab === 'tv' ? 'tv' : 'movie')),
     enabled: serverReady && tab !== 'wishlist' && q.length >= 2,
     staleTime: LOOKUP_STALE,
@@ -51,7 +57,7 @@ export function useLookup(tab: ShelfTab, query: string) {
 
 export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
   return useQuery({
-    queryKey: ['watch-providers', kind, tmdbId],
+    queryKey: lookupKeys.watchProviders(kind, tmdbId),
     queryFn: () => lookupApi.watchProviders(tmdbId!, kind),
     enabled: serverReady && !!tmdbId,
     staleTime: 12 * 60 * 60_000,

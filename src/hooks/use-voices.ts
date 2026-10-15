@@ -3,6 +3,8 @@ import * as Speech from 'expo-speech';
 
 export type VoiceOption = { id: string; label: string };
 
+export const voiceKeys = { all: ['tts-voices'] as const };
+
 const MAX_VOICES = 40;
 
 /** The device language, e.g. "en" from "en-GB". */
@@ -14,7 +16,7 @@ function deviceLanguage(): string {
 /** Read-aloud voices installed on the device for its language, enhanced ones first. */
 export function useVoices() {
   return useQuery({
-    queryKey: ['tts-voices'],
+    queryKey: voiceKeys.all,
     staleTime: Infinity,
     queryFn: async (): Promise<VoiceOption[]> => {
       const lang = deviceLanguage();

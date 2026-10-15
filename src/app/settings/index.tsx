@@ -6,12 +6,12 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Alert } from 'react-native';
 
+import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { showToast } from '@/components/toast';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
-import { AccountRows } from '@/lib/auth/account';
 import { authEnabled } from '@/lib/auth/provider';
 import { exportLibrary } from '@/lib/export';
 import { usePrefs, type ThemePref } from '@/lib/prefs';

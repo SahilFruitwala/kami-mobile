@@ -1,9 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
+import { libraryApi } from '@/lib/api/library';
 import type { Folder } from '@/lib/api/types';
 import { onDbChange, type DbTable } from '@/lib/db';
 import { folderCounts, getItem, getProgress, listAllHighlights, listFolders, listItems, listTags, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
 import { listFailed, pendingCount, type FailedRow } from '@/lib/db/outbox';
+import { serverReady } from '@/lib/server-ready';
 import { lastSyncAt } from '@/lib/sync/bootstrap';
 
 /**
@@ -69,3 +72,15 @@ export const useAllHighlights = () => useDbQuery(listAllHighlights, [], ['items'
 
 /** Saved reading position (0..1) for one item; read once on mount (the reader writes it without notifying). */
 export const useSavedProgress = (id: string) => useDbQuery<number>(() => getProgress(id), [id], ['progress']);
+
+/* ---------- server-side (React Query) ---------- */
+
+export const libraryKeys = { total: ['library', 'total'] as const };
+
+/** Article count on the server (the local copy may still be syncing). */
+export const useLibraryTotal = () =>
+  useQuery({
+    queryKey: libraryKeys.total,
+    queryFn: async () => (await libraryApi.page({ limit: 1 })).total,
+    enabled: serverReady,
+  });

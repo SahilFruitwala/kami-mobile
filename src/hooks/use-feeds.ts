@@ -5,8 +5,11 @@ import { saveExtracted } from '@/lib/library-actions';
 import { serverReady } from '@/lib/server-ready';
 
 export const feedKeys = {
-  overview: ['feeds'] as const,
-  entries: (view: FeedEntryView, feedId: string | null) => ['feed-entries', view, feedId] as const,
+  all: ['feeds'] as const,
+  overview: ['feeds', 'overview'] as const,
+  /** Every cached entries list (all views and feeds). */
+  allEntries: ['feeds', 'entries'] as const,
+  entries: (view: FeedEntryView, feedId: string | null) => ['feeds', 'entries', view, feedId] as const,
 };
 
 export const useFeedsOverview = () => useQuery({ queryKey: feedKeys.overview, queryFn: feedsApi.overview, enabled: serverReady });
@@ -25,7 +28,7 @@ type Pages = InfiniteData<FeedEntryPage, FeedEntryPage['nextCursor']>;
 
 /** Patch matching entries in every cached entries list. */
 function patchEntries(qc: ReturnType<typeof useQueryClient>, ids: string[] | 'all', patch: (e: FeedEntry) => FeedEntry) {
-  qc.setQueriesData<Pages>({ queryKey: ['feed-entries'] }, (old) =>
+  qc.setQueriesData<Pages>({ queryKey: feedKeys.allEntries }, (old) =>
     old && { ...old, pages: old.pages.map((p) => ({ ...p, entries: p.entries.map((e) => (ids === 'all' || ids.includes(e.id) ? patch(e) : e)) })) },
   );
 }
@@ -35,8 +38,7 @@ const withState = (state: FeedEntry['state']) => (e: FeedEntry): FeedEntry => (e
 export function useFeedActions() {
   const qc = useQueryClient();
   const refreshLists = () => {
-    void qc.invalidateQueries({ queryKey: feedKeys.overview });
-    void qc.invalidateQueries({ queryKey: ['feed-entries'] });
+    void qc.invalidateQueries({ queryKey: feedKeys.all });
   };
 
   /** Mark read (optimistic). Read → unread isn't offered by the API; "unread" views simply refetch. */

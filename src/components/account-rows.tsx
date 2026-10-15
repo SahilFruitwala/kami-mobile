@@ -1,29 +1,23 @@
 import { useAuth, useUser } from '@clerk/expo';
 import { Column, RNHostView, Row, Text } from '@expo/ui';
-import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { Alert, StyleSheet } from 'react-native';
 
 import { ActionRow, InfoRow } from '@/components/grouped-list';
-import { usePendingWrites } from '@/hooks/use-library';
+import { useLibraryTotal, usePendingWrites } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
-import { libraryApi } from '@/lib/api/library';
-import { serverReady } from '@/lib/server-ready';
+import { plural } from '@/lib/format';
 
 /** Signed-in user's identity, server article count and sign-out (only rendered when Clerk is configured). */
 export function AccountRows() {
   const { user } = useUser();
   const { signOut } = useAuth();
   const { data: pending } = usePendingWrites();
-  const { data: total } = useQuery({
-    queryKey: ['library-total'],
-    queryFn: async () => (await libraryApi.page({ limit: 1 })).total,
-    enabled: serverReady,
-  });
+  const { data: total } = useLibraryTotal();
 
   const name = user?.fullName || user?.username || 'Signed in';
   const email = user?.primaryEmailAddress?.emailAddress;
-  const count = total == null ? undefined : `${total} article${total === 1 ? '' : 's'}`;
+  const count = total == null ? undefined : plural(total, 'article');
 
   const confirm = () =>
     Alert.alert(
