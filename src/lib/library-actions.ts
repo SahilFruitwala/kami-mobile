@@ -26,6 +26,7 @@ import {
   type LocalPatch,
 } from '@/lib/db/items';
 import { enqueue, enqueueAll } from '@/lib/db/outbox';
+import { capitalize } from '@/lib/format';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
 import { normalizeTag, normalizeUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
@@ -89,7 +90,7 @@ function linkOnlyItem(href: string): LibraryItem {
   const slug = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? site).replace(/[-_]+/g, ' ').replace(/\.\w+$/, '');
   return articleToItem(
     {
-      url: href, canonicalUrl: href, title: slug.charAt(0).toUpperCase() + slug.slice(1), author: '', siteName: site,
+      url: href, canonicalUrl: href, title: capitalize(slug), author: '', siteName: site,
       published: null, excerpt: '', contentHtml: '', wordCount: 0, readingMinutes: 0, source: 'blog', heroImage: null,
     },
   );

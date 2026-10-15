@@ -6,6 +6,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { ItemSummary } from '@/lib/db/items';
 import { timeAgo } from '@/lib/format';
 import { ThemedText } from './themed-text';
+import { ProgressBar } from './ui';
 
 export function ArticleRow({
   article,
@@ -50,8 +51,8 @@ export function ArticleRow({
           {article.tags.length ? ` · ${article.tags.map((t) => `#${t}`).join(' ')}` : ''}
         </ThemedText>
         {progress > 0 && progress < 1 ? (
-          <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-            <View style={[styles.fill, { backgroundColor: theme.accent, width: `${progress * 100}%` }]} />
+          <View style={styles.track}>
+            <ProgressBar value={progress} />
           </View>
         ) : null}
       </View>
@@ -70,6 +71,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   body: { flex: 1, gap: Spacing.one },
-  track: { height: 3, borderRadius: 2, marginTop: Spacing.one, overflow: 'hidden' },
-  fill: { height: 3 },
+  track: { marginTop: Spacing.one },
 });

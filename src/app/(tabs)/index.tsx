@@ -14,12 +14,12 @@ import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/compo
 import { Spacing } from '@/constants/theme';
 import { useFolders, useItems, usePendingWrites, useTags } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
 import { useSyncNow } from '@/lib/auth/session';
 import { findItemIdByUrl, type ItemSummary } from '@/lib/db/items';
 import { removeItems, saveLink, setArchived, setFavorited } from '@/lib/library-actions';
 import { findUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
-import { describeError } from '@/lib/api/errors';
 
 type View_ = 'inbox' | 'archive' | 'favorites';
 
@@ -209,7 +209,7 @@ const Row = memo(function Row({ item, selecting, selected, onOpen, onToggle }: R
       right={{
         icon: item.archived ? 'arrow-undo-outline' : 'archive-outline',
         label: item.archived ? 'Inbox' : 'Archive',
-        color: '#6E7D6A',
+        color: theme.success,
         onAction: () => void setArchived([item.id], !item.archived),
       }}>
       <View style={{ backgroundColor: theme.background }}>

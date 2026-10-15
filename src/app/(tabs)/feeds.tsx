@@ -11,10 +11,9 @@ import { useFeedActions, useFeedEntries, useFeedsOverview } from '@/hooks/use-fe
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
 import type { FeedEntry, FeedEntryView } from '@/lib/api/feeds';
-import { timeAgo } from '@/lib/format';
+import { capitalize, timeAgo } from '@/lib/format';
 
 const VIEWS: FeedEntryView[] = ['unread', 'all', 'saved'];
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 export default function FeedsScreen() {
   return (
@@ -67,7 +66,7 @@ function FeedsList() {
       }>
       <ChipRow>
         {VIEWS.map((m) => (
-          <Chip key={m} label={cap(m)} selected={view === m} onPress={() => setView(m)} />
+          <Chip key={m} label={capitalize(m)} selected={view === m} onPress={() => setView(m)} />
         ))}
       </ChipRow>
       <ChipRow>

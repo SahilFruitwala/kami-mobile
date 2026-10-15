@@ -18,7 +18,7 @@ import {
 import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ThemedText } from './themed-text';
 
@@ -163,7 +163,7 @@ export function Button({
 }) {
   const theme = useTheme();
   const bg = kind === 'primary' ? theme.accent : theme.backgroundElement;
-  const fg = kind === 'primary' ? '#fff' : kind === 'danger' ? theme.danger : theme.text;
+  const fg = kind === 'primary' ? theme.onAccent : kind === 'danger' ? theme.danger : theme.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -302,21 +302,21 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   scrollContent: { padding: Spacing.three, gap: Spacing.three },
   iconBtn: { padding: Spacing.one },
-  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
+  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.pill, borderWidth: StyleSheet.hairlineWidth },
   chipRowScroll: { flexGrow: 0, flexShrink: 0 },
   chipRow: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.five, flex: 1 },
   center: { textAlign: 'center' },
-  button: { flexDirection: 'row', gap: 6, paddingVertical: 12, paddingHorizontal: 18, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
+  button: { flexDirection: 'row', gap: 6, paddingVertical: 12, paddingHorizontal: 18, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center' },
+  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.lg, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
   sheetRoot: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(20, 16, 12, 0.28)' },
   sheet: {
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
     borderWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: 0,
   },

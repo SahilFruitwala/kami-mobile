@@ -1,6 +1,6 @@
-import '@/global.css';
-
 import { Platform } from 'react-native';
+
+import type { HighlightColorId } from '@/lib/api/types';
 
 /** Calm, warm "paper" palette. */
 export const Colors = {
@@ -44,7 +44,6 @@ export const Papers = {
 } as const;
 export type PaperTone = keyof typeof Papers;
 export const PAPER_TONES = Object.keys(Papers) as PaperTone[];
-export const paperLabel = (p: PaperTone) => p[0].toUpperCase() + p.slice(1);
 
 /** A paper tone expressed as an app theme, so sheets and controls in the reader match the page. */
 export function paperTheme(tone: PaperTone): Theme {
@@ -64,12 +63,14 @@ export function paperTheme(tone: PaperTone): Theme {
 }
 
 /** Ink colours, shared with the web app (vermilion / bamboo / sumi). Translucent so text stays legible. */
-export const HighlightColors = {
+export const HighlightColors: Record<HighlightColorId, string> = {
   vermilion: '#C84B3166',
   bamboo: '#6E7D6A77',
   sumi: '#43403A44',
-} as const;
-export type HighlightColor = keyof typeof HighlightColors;
+};
+export type HighlightColor = HighlightColorId;
+/** Every ink, in display order. */
+export const HIGHLIGHT_INKS = Object.keys(HighlightColors) as HighlightColor[];
 
 /** Opaque swatch colour for each ink. */
 export const HighlightSwatches: Record<HighlightColor, string> = { vermilion: '#C84B31', bamboo: '#6E7D6A', sumi: '#43403A' };

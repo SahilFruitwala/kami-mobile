@@ -13,8 +13,8 @@ import { Button, Empty, IconButton, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useExtractActions, useExtractResults, useExtractsOverview } from '@/hooks/use-extracts';
 import { useTheme } from '@/hooks/use-theme';
-import type { ExtractResult, ExtractSource } from '@/lib/api/extracts';
 import { describeError } from '@/lib/api/errors';
+import type { ExtractResult, ExtractSource } from '@/lib/api/extracts';
 import { timeAgo } from '@/lib/format';
 
 type Actions = ReturnType<typeof useExtractActions>;

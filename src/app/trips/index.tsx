@@ -10,10 +10,10 @@ import { Button, Empty, Field, IconButton, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useCreateTrip, useTripsList } from '@/hooks/use-trips';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
 import type { TripSummary } from '@/lib/api/trips';
 import { serverReady } from '@/lib/server-ready';
 import { formatRange } from '@/lib/trip-days';
-import { describeError } from '@/lib/api/errors';
 import { timeAgo } from '@/lib/format';
 
 export default function TripsScreen() {

@@ -11,9 +11,9 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useLinkPreview, useLookup, useShelfMutations } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError, isNotConfigured } from '@/lib/api/errors';
 import type { LookupResult, ShelfDuplicate, ShelfTab } from '@/lib/api/types';
 import { statusLabels, tabFromSegment } from '@/lib/shelves';
-import { describeError, isNotConfigured } from '@/lib/api/errors';
 
 const TYPES: { tab: ShelfTab; label: string; hint: string }[] = [
   { tab: 'movie', label: 'Movie', hint: 'Search movies by title' },

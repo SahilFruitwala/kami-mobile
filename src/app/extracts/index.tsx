@@ -10,9 +10,9 @@ import { Button, Empty, IconButton, Notice, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useExtractsOverview } from '@/hooks/use-extracts';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
 import type { ExtractSource } from '@/lib/api/extracts';
 import { serverReady } from '@/lib/server-ready';
-import { describeError } from '@/lib/api/errors';
 import { timeAgo } from '@/lib/format';
 
 /** Saved pages + questions that Firecrawl answers on demand (web `/extracts`). */
@@ -95,7 +95,7 @@ function SourceCard({ source }: { source: ExtractSource }) {
         </ThemedText>
         {source.pending ? (
           <View style={[styles.badge, { backgroundColor: theme.accent }]}>
-            <ThemedText type="caption" style={styles.badgeText}>
+            <ThemedText type="caption" style={[styles.badgeText, { color: theme.onAccent }]}>
               REVIEW
             </ThemedText>
           </View>
@@ -119,6 +119,6 @@ const styles = StyleSheet.create({
   card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: Spacing.three, gap: Spacing.one },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 },
-  badgeText: { color: '#fff', fontWeight: '700' },
+  badgeText: { fontWeight: '700' },
   cta: { alignSelf: 'center', marginBottom: Spacing.six },
 });

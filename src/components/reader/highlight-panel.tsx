@@ -4,12 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Field, IconButton } from '@/components/ui';
-import { HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
+import { HIGHLIGHT_INKS, HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { HIGHLIGHT_NOTE_MAX } from '@/lib/api/types';
 import { capitalize } from '@/lib/format';
-
-const INKS = Object.keys(HighlightSwatches) as HighlightColor[];
 
 type Props = {
   /** The text being highlighted (a fresh selection, or the highlight being edited). */
@@ -50,7 +48,7 @@ export function HighlightPanel(p: Props) {
         “{p.quote}”
       </ThemedText>
       <View style={styles.inkRow}>
-        {INKS.map((c) => {
+        {HIGHLIGHT_INKS.map((c) => {
           const on = p.ink === c;
           return (
             <Pressable

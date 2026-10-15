@@ -10,8 +10,8 @@ import { Button, type IconName } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
-import { usePrefs } from '@/lib/prefs';
 import { describeError } from '@/lib/api/errors';
+import { usePrefs } from '@/lib/prefs';
 
 const POINTS: { icon: IconName; text: string }[] = [
   { icon: 'sync-outline', text: 'Your library, tags and highlights stay in sync with KAMI on the web.' },

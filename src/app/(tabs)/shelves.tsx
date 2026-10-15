@@ -5,15 +5,15 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-nat
 import { Cover } from '@/components/cover';
 import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, Field, IconButton, Screen } from '@/components/ui';
+import { Chip, ChipRow, Empty, Field, IconButton, ProgressBar, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useShelfItemActions } from '@/hooks/use-shelf-item-actions';
 import { useShelfCounts, useShelfItems } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
-import { describeError } from '@/lib/api/errors';
 
 export default function ShelvesScreen() {
   return (
@@ -145,8 +145,8 @@ const Row = memo(function Row({ tab, item, busy, onSetDone, onRemove }: RowProps
             </ThemedText>
           ) : null}
           {pct != null ? (
-            <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-              <View style={{ height: 3, width: `${Math.min(100, pct)}%`, backgroundColor: done ? theme.accent : '#7C9A6B' }} />
+            <View style={styles.track}>
+              <ProgressBar value={pct / 100} color={done ? theme.accent : theme.success} />
             </View>
           ) : null}
           {progress ? (
@@ -174,5 +174,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  track: { height: 3, borderRadius: 2, overflow: 'hidden', marginTop: Spacing.one },
+  track: { marginTop: Spacing.one },
 });

@@ -1,16 +1,10 @@
 import { Picker, Slider, Switch } from '@expo/ui';
 
 import { ControlRow, GroupedList, InfoRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
+import { HIGHLIGHT_INKS, PAPER_TONES } from '@/constants/theme';
 import { useVoices } from '@/hooks/use-voices';
-import { PAPER_TONES, paperLabel } from '@/constants/theme';
-import { FONT_SIZE, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
-import { HighlightSwatches, type HighlightColor } from '@/constants/theme';
-
-const LINE_HEIGHTS = [
-  { value: 1.4, label: 'Tight' },
-  { value: 1.6, label: 'Normal' },
-  { value: 1.8, label: 'Roomy' },
-];
+import { capitalize } from '@/lib/format';
+import { FONT_SIZE, LINE_HEIGHTS, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
 
 /** Reader defaults — the same preferences the in-article `Aa` panel changes. */
 export default function ReaderSettingsScreen() {
@@ -26,7 +20,7 @@ export default function ReaderSettingsScreen() {
         <ControlRow title="Paper">
           <Picker selectedValue={prefs.paper} onValueChange={(paper) => setPrefs({ paper })}>
             {PAPER_TONES.map((p) => (
-              <Picker.Item key={p} label={paperLabel(p)} value={p} />
+              <Picker.Item key={p} label={capitalize(p)} value={p} />
             ))}
           </Picker>
         </ControlRow>
@@ -60,8 +54,8 @@ export default function ReaderSettingsScreen() {
       <Section title="Highlights">
         <ControlRow title="Default ink">
           <Picker selectedValue={prefs.ink} onValueChange={(ink) => setPrefs({ ink })}>
-            {(Object.keys(HighlightSwatches) as HighlightColor[]).map((c) => (
-              <Picker.Item key={c} label={c[0].toUpperCase() + c.slice(1)} value={c} />
+            {HIGHLIGHT_INKS.map((c) => (
+              <Picker.Item key={c} label={capitalize(c)} value={c} />
             ))}
           </Picker>
         </ControlRow>

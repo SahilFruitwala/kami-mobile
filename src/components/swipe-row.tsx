@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 import { ThemedText } from './themed-text';
 import type { IconName } from './ui';
@@ -28,12 +29,13 @@ export function SwipeRow({
   onSwipeStart?: () => void;
   children: ReactNode;
 }) {
+  const theme = useTheme();
   const ref = useRef<SwipeableMethods>(null);
   const panel = (a: Action, align: 'flex-start' | 'flex-end') => (
     <View style={[styles.panel, { backgroundColor: a.color, alignItems: align }]}>
       <View style={styles.inner}>
-        <Ionicons name={a.icon} size={22} color="#fff" />
-        <ThemedText type="caption" style={styles.label}>
+        <Ionicons name={a.icon} size={22} color={theme.onAccent} />
+        <ThemedText type="caption" style={[styles.label, { color: theme.onAccent }]}>
           {a.label}
         </ThemedText>
       </View>
@@ -64,5 +66,5 @@ export function SwipeRow({
 const styles = StyleSheet.create({
   panel: { flex: 1, justifyContent: 'center', paddingHorizontal: Spacing.four },
   inner: { alignItems: 'center', gap: 2, width: 88 },
-  label: { color: '#fff', fontWeight: '600' },
+  label: { fontWeight: '600' },
 });
