@@ -1,23 +1,23 @@
-/** Minimal AI SDK UIMessage shape (the `ai` package is not a mobile dependency). */
-import { http, seg } from "./client";
+import { http, seg } from './client';
 
+/** Minimal AI SDK UIMessage shape (the `ai` package is not a mobile dependency). */
 export type UIMessage = {
   id: string;
-  role: "user" | "assistant" | "system";
+  role: 'user' | 'assistant' | 'system';
   parts: { type: string; text?: string; [k: string]: unknown }[];
   /** Message metadata sent by the server (e.g. Ask's numbered sources). */
   metadata?: unknown;
 };
 
-export type TripSlot = "morning" | "afternoon" | "evening" | "night";
-export type TripHotelStatus = "shortlisted" | "chosen";
+export type TripSlot = 'morning' | 'afternoon' | 'evening' | 'night';
+export type TripHotelStatus = 'shortlisted' | 'chosen';
 
 export type TripHotel = {
   id: string;
   name: string;
   area: string | null;
   url: string | null;
-  /** Free text, e.g. "≈ €140/night (seen on a booking site)" — never live pricing. */
+  /** Free text, e.g. '≈ €140/night (seen on a booking site)' — never live pricing. */
   priceNote: string | null;
   ratingNote: string | null;
   why: string | null;
@@ -122,23 +122,23 @@ export type TripChat = {
 
 /** Agent tools that change the trip; the board refreshes after each one finishes. */
 export const TRIP_WRITE_TOOLS = [
-  "update_trip",
-  "shortlist_hotel",
-  "update_hotel",
-  "remove_hotel",
-  "set_day",
-  "add_item",
-  "update_item",
-  "remove_item",
+  'update_trip',
+  'shortlist_hotel',
+  'update_hotel',
+  'remove_hotel',
+  'set_day',
+  'add_item',
+  'update_item',
+  'remove_item',
 ] as const;
 
 const trip = (id: string) => `/api/trips/${seg(id)}`;
 
 /** Every write returns the whole updated trip so the board can swap it in. */
 export const tripsApi = {
-  list: () => http.get<TripSummary[]>("/api/trips"),
+  list: () => http.get<TripSummary[]>('/api/trips'),
 
-  create: (input: NewTripInput) => http.post<Trip>("/api/trips", input),
+  create: (input: NewTripInput) => http.post<Trip>('/api/trips', input),
 
   get: (id: string) => http.get<Trip>(trip(id)),
 
@@ -159,13 +159,13 @@ export const tripsApi = {
   updateItem: (id: string, itemId: string, patch: TripItemPatch) =>
     http.patch<Trip>(`${trip(id)}/items/${seg(itemId)}`, patch),
 
+  removeItem: (id: string, itemId: string) => http.delete<Trip>(`${trip(id)}/items/${seg(itemId)}`),
+
   chat: (id: string) => http.get<TripChat>(`${trip(id)}/chat`),
 
   /** Forget the conversation (the board is unchanged). */
   clearChat: (id: string) => http.delete<void>(`${trip(id)}/chat`),
 
-  /** Streaming endpoint used by `useChat`. */
+  /** Streaming endpoint for `streamTripChat` (POST, server-sent events). */
   chatUrl: (id: string) => `${trip(id)}/chat`,
-
-  removeItem: (id: string, itemId: string) => http.delete<Trip>(`${trip(id)}/items/${seg(itemId)}`),
 };

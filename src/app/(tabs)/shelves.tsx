@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,9 +9,10 @@ import { Cover } from '@/components/cover';
 import { Cta, Ornament, PullOutSheet, useCoverWidth } from '@/components/gloss/book';
 import { MEDIA_ROW_HEIGHT, MediaSpine, mediaSpineWidth } from '@/components/gloss/media';
 import { EmptyShelf, ShelfRow, packShelf, type ShelfGroup, type ShelfRowData } from '@/components/gloss/shelf';
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
-import { Button, Chip, ChipRow, Empty, IconButton, NeedsAccount, PageHeader, Screen, SearchField, Segmented, Sheet, type IconName } from '@/components/ui';
+import { Button, Chip, ChipRow, Empty, IconButton, PageHeader, ProgressBar, SearchField, Segmented, Sheet, type IconName } from '@/components/ui';
 import { MaxContentWidth, Spacing, Type } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useShelfItemActions } from '@/hooks/use-shelf-item-actions';
@@ -23,7 +24,6 @@ import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { STATUS_DOT } from '@/lib/gloss/palette';
 import { usePrefs, type Prefs } from '@/lib/prefs';
-import { serverReady } from '@/lib/server-ready';
 import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusLabels, statusText } from '@/lib/shelves';
 
 type Arrange = 'status' | 'title' | 'year' | 'added';
@@ -41,14 +41,11 @@ const STATUS_ORDER: ItemStatus[] = ['in_progress', 'to_try', 'done', 'abandoned'
 const PAD = Spacing.three;
 
 export default function ShelvesScreen() {
-  if (!serverReady) {
-    return (
-      <Screen title="Shelves" eyebrow="Movies, series, books and wishes" icon="albums-outline">
-        <NeedsAccount what="Shelves" />
-      </Screen>
-    );
-  }
-  return <Shelves />;
+  return (
+    <RequireServer what="Shelves" title="Shelves" eyebrow="Movies, series, books and wishes" icon="albums-outline">
+      <Shelves />
+    </RequireServer>
+  );
 }
 
 /**
@@ -71,6 +68,7 @@ function Shelves() {
   const counts = useShelfCounts();
   const list = useShelfItems(tab, status, q);
   const items = useMemo(() => list.data?.pages.flat() ?? [], [list.data]);
+  const actions = useShelfItemActions(tab);
   const label = SHELF_TABS.find((t) => t.tab === tab)!.label;
   const copy = COPY[tab];
   const labels = statusLabels(tab);
@@ -224,7 +222,7 @@ function Shelves() {
               />
             </View>
           ) : (
-            <Row tab={tab} item={row.item} />
+            <Row tab={tab} item={row.item} busy={actions.isBusy(row.item.id)} onSetDone={actions.setDone} onRemove={actions.remove} />
           )
         }
       />
@@ -324,7 +322,8 @@ const STATUS_ICON: Record<ItemStatus, IconName> = {
 function MediaSheet({ tab, item, onClose }: { tab: ShelfTab; item: ShelfCard; onClose: () => void }) {
   const theme = useTheme();
   const coverWidth = useCoverWidth(200);
-  const { setDone, busy } = useShelfItemActions(tab, item);
+  const { setDone, isBusy } = useShelfItemActions(tab);
+  const busy = isBusy(item.id);
   const labels = statusLabels(tab);
   const [opening, setOpening] = useState(false);
   const done = item.status === 'done';
@@ -380,7 +379,7 @@ function MediaSheet({ tab, item, onClose }: { tab: ShelfTab; item: ShelfCard; on
           />
         ) : null,
         <View key="foot" style={styles.sheetFoot}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => setDone(!done)} hitSlop={6} style={styles.footAction}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => setDone(item, !done)} hitSlop={6} style={styles.footAction}>
             <Ionicons name={done ? 'arrow-undo-outline' : 'checkmark-circle-outline'} size={16} color={theme.textSecondary} />
             <ThemedText type="small" themeColor="textSecondary">
               {done ? labels.markTry : labels.markDone}
@@ -397,9 +396,16 @@ function MediaSheet({ tab, item, onClose }: { tab: ShelfTab; item: ShelfCard; on
   );
 }
 
-function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
+type RowProps = {
+  tab: ShelfTab;
+  item: ShelfCard;
+  busy: boolean;
+  onSetDone: (item: ShelfCard, done: boolean) => void;
+  onRemove: (item: ShelfCard) => void;
+};
+
+const Row = memo(function Row({ tab, item, busy, onSetDone, onRemove }: RowProps) {
   const theme = useTheme();
-  const { setDone, remove, busy } = useShelfItemActions(tab, item);
   const detail = hasDetail(tab);
   const done = item.status === 'done';
   const sub = item.subtitle ?? (item.year ? String(item.year) : null);
@@ -423,7 +429,7 @@ function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
         accessibilityRole="button"
         accessibilityHint={detail ? 'Opens details. Long press to remove.' : 'Long press to remove'}
         onPress={detail ? () => router.push(`/shelves/${SHELF_SEGMENTS[tab]}/${item.id}` as Href) : undefined}
-        onLongPress={() => remove()}
+        onLongPress={() => onRemove(item)}
         style={({ pressed }) => [styles.main, { opacity: pressed && detail ? 0.6 : 1 }]}>
         <Cover item={item} width={44} dimmed={item.status === 'abandoned'} />
         <View style={styles.text}>
@@ -436,8 +442,8 @@ function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
             </ThemedText>
           ) : null}
           {pct != null ? (
-            <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-              <View style={{ height: 3, width: `${Math.min(100, pct)}%`, backgroundColor: done ? theme.text : theme.ok }} />
+            <View style={styles.track}>
+              <ProgressBar value={pct / 100} color={done ? theme.accent : theme.success} />
             </View>
           ) : null}
           {progress ? (
@@ -447,10 +453,10 @@ function Row({ tab, item }: { tab: ShelfTab; item: ShelfCard }) {
           ) : null}
         </View>
       </Pressable>
-      <Chip label={statusText(tab, item.status)} selected={done} onPress={busy ? undefined : () => setDone(!done)} />
+      <Chip label={statusText(tab, item.status)} selected={done} onPress={busy ? undefined : () => onSetDone(item, !done)} />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -470,7 +476,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  track: { height: 3, borderRadius: 2, overflow: 'hidden', marginTop: Spacing.one },
   sheetChips: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 24, paddingHorizontal: 10, borderRadius: 999 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
@@ -482,4 +487,5 @@ const styles = StyleSheet.create({
   footAction: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   italic: { fontFamily: Type.displayItalic },
   rec: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three },
+  track: { marginTop: Spacing.one },
 });

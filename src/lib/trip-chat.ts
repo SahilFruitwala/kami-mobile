@@ -1,10 +1,8 @@
-import { fetch } from 'expo/fetch';
-
-import { API_URL, ApiError, NetworkError, authHeaders } from '@/lib/api/client';
+import { http, NetworkError } from '@/lib/api/client';
 import { tripsApi, type UIMessage } from '@/lib/api/trips';
 
 /**
- * Minimal client for the AI SDK "UI message stream" (trip agent, article chat, Ask your library) (server-sent events of
+ * Minimal client for the AI SDK "UI message stream" (trip agent, article chat, Ask your library; server-sent events of
  * `UIMessageChunk`s), so mobile needs neither `ai` nor `@ai-sdk/react`. Only the parts the chat
  * shows are assembled: text, and tool calls with their input / output / error.
  */
@@ -114,22 +112,7 @@ export async function streamUiMessage(path: string, body: unknown, onUpdate: (me
   let message: UIMessage = { id: `local-${Date.now()}`, role: 'assistant', parts: [] };
   try {
     touch();
-    let res: Awaited<ReturnType<typeof fetch>>;
-    try {
-      res = await fetch(`${API_URL}${path}`, {
-        method: 'POST',
-        headers: await authHeaders({ 'content-type': 'application/json', accept: 'text/event-stream' }),
-        body: JSON.stringify(body),
-        signal: abort.signal,
-      });
-    } catch {
-      throw new NetworkError();
-    }
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as { error?: unknown } | null;
-      const msg = typeof payload?.error === 'string' ? payload.error : `Request failed (${res.status}).`;
-      throw new ApiError(res.status, msg, Number(res.headers.get('retry-after')) || undefined);
-    }
+    const res = await http.stream(path, body, abort.signal);
     if (!res.body) throw new Error('This device could not read the reply stream.');
 
     const reader = res.body.getReader();

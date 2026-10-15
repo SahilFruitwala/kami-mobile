@@ -17,6 +17,18 @@ export function isNotConfigured(err: unknown): boolean {
   return err.status === 501 || err.status === 503 || /not (been )?(configured|set up|enabled)|missing .*key/i.test(err.message);
 }
 
+/** No answer at all, a rate limit or a server error: the same request may well work later. */
+export function isTransient(err: unknown): boolean {
+  return err instanceof NetworkError || (err instanceof ApiError && (err.status === 429 || err.status >= 500));
+}
+
+/** The server rejected the session. */
+export const isAuthError = (err: unknown): boolean => err instanceof ApiError && err.status === 401;
+
+/** React Query retry policy: network blips and 5xx a couple of times; never 4xx (auth, validation, rate limits). */
+export const shouldRetryQuery = (failureCount: number, err: unknown): boolean =>
+  failureCount < 2 && !(err instanceof ApiError && err.status < 500);
+
 /** One user-facing sentence for any error thrown by the API layer. */
 export function describeError(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
   if (err instanceof ApiError) {

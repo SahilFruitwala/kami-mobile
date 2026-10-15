@@ -1,6 +1,6 @@
-import { http, seg } from "./client";
+import { http, seg } from './client';
 
-export type ExtractResultStatus = "pending" | "accepted";
+export type ExtractResultStatus = 'pending' | 'accepted';
 
 export type ExtractResult = {
   id: string;
@@ -43,9 +43,9 @@ const source = (id: string) => `/api/extracts/${seg(id)}`;
 const result = (id: string) => `/api/extracts/results/${seg(id)}`;
 
 export const extractsApi = {
-  overview: () => http.get<ExtractsOverview>("/api/extracts"),
+  overview: () => http.get<ExtractsOverview>('/api/extracts'),
 
-  create: (input: ExtractSourceInput) => http.post<ExtractSource>("/api/extracts", input),
+  create: (input: ExtractSourceInput) => http.post<ExtractSource>('/api/extracts', input),
 
   update: (id: string, input: Partial<ExtractSourceInput>) =>
     http.patch<ExtractSource>(source(id), input),

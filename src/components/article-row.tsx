@@ -6,8 +6,9 @@ import { useTheme } from '@/hooks/use-theme';
 import type { ItemSummary } from '@/lib/db/items';
 import { domainOf, minutesLabel } from '@/lib/gloss/format';
 import { topicFamily, topicLabel, topicOf } from '@/lib/gloss/palette';
+import { timeAgo } from '@/lib/format';
 import { ThemedText } from './themed-text';
-import { timeAgo } from './ui';
+import { ProgressBar } from './ui';
 
 /** Gold star for favorites (web `#c99a2e`). */
 export const FAVORITE = '#C99A2E';
@@ -61,8 +62,8 @@ export function ArticleRow({
           </ThemedText>
         ) : null}
         {progress > 0 && progress < 1 ? (
-          <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-            <View style={[styles.fill, { backgroundColor: theme.text, width: `${progress * 100}%` }]} />
+          <View style={styles.track}>
+            <ProgressBar value={progress} color={theme.text} />
           </View>
         ) : null}
       </View>
@@ -83,6 +84,5 @@ const styles = StyleSheet.create({
   },
   spine: { width: 4, alignSelf: 'stretch', borderRadius: 2, marginRight: -Spacing.one },
   body: { flex: 1, gap: Spacing.one },
-  track: { height: 3, borderRadius: 2, marginTop: Spacing.one, overflow: 'hidden' },
-  fill: { height: 3 },
+  track: { marginTop: Spacing.one },
 });

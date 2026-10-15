@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 import { Spacing, Type } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { minutesLabel, topicIcon } from '@/lib/gloss/format';
 import { bookSpineLook, topicBlurb, topicFamily, topicLabel, type TopicId } from '@/lib/gloss/palette';

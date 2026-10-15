@@ -6,18 +6,18 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatText } from '@/components/chat-text';
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, IconButton, NeedsAccount } from '@/components/ui';
+import { Chip, ChipRow, Empty, IconButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { tripKeys, useTripChat } from '@/hooks/use-trips';
+import { tripKeys, useClearTripChat, useTripChat } from '@/hooks/use-trips';
 import { useTheme } from '@/hooks/use-theme';
-import { ApiError, NetworkError } from '@/lib/api/client';
-import { TRIP_WRITE_TOOLS, tripsApi, type TripChat, type UIMessage } from '@/lib/api/trips';
-import { serverReady } from '@/lib/server-ready';
-import { storage } from '@/lib/storage';
+import { NetworkError } from '@/lib/api/client';
+import { describeError } from '@/lib/api/errors';
+import { TRIP_WRITE_TOOLS, type TripChat, type UIMessage } from '@/lib/api/trips';
+import { usePrefs } from '@/lib/prefs';
 import { describeTool, isToolPart, streamTripChat, toolName, type ToolPart } from '@/lib/trip-chat';
 
-const MODEL_KEY = 'kami-trip-model';
 const WRITE_TOOLS = new Set<string>(TRIP_WRITE_TOOLS);
 const EXAMPLES = [
   '4 days here in May for two of us, around €150 a night. We love food and hate early mornings.',
@@ -25,20 +25,19 @@ const EXAMPLES = [
   'Plan day 1 around the best cafés and a short hike.',
 ];
 
-function errorText(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 429) return `You've sent a lot of messages. Try again${err.retryAfter ? ` in ${Math.ceil(err.retryAfter / 60)} min` : ' later'}.`;
-    return err.message;
-  }
-  if (err instanceof NetworkError) return 'The connection dropped before the agent finished. It may still be working: reopen this chat in a minute to see its reply.';
-  return err instanceof Error && err.message ? err.message : 'The trip agent hit an error. Try again.';
-}
+const errorText = (err: unknown) =>
+  err instanceof NetworkError
+    ? 'The connection dropped before the agent finished. It may still be working: reopen this chat in a minute to see its reply.'
+    : describeError(err, 'The trip agent hit an error. Try again.');
 
 /** The trip agent: researches, then fills in the board (web `TripChat`). Replies stream in. */
 export default function TripChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  if (!serverReady) return <NeedsAccount what="Trips" />;
-  return <ChatLoader id={id} />;
+  return (
+    <RequireServer what="Trips">
+      <ChatLoader id={id} />
+    </RequireServer>
+  );
 }
 
 function ChatLoader({ id }: { id: string }) {
@@ -62,10 +61,9 @@ function Chat({ id, data }: { id: string; data: TripChat }) {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const usable = data.models.filter((m) => m.available);
-  const [model, setModel] = useState(() => {
-    const stored = storage.getItem(MODEL_KEY);
-    return usable.some((m) => m.id === stored) ? stored! : data.defaultModel!;
-  });
+  const stored = usePrefs((st) => st.prefs.tripModel);
+  const model = usable.some((m) => m.id === stored) ? stored! : data.defaultModel!;
+  const clearChat = useClearTripChat(id);
   const [messages, setMessages] = useState<UIMessage[]>(data.messages);
   const [streaming, setStreaming] = useState<UIMessage | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,10 +126,7 @@ function Chat({ id, data }: { id: string; data: TripChat }) {
 
   const stop = () => abort.current?.abort();
 
-  const pickModel = (m: string) => {
-    setModel(m);
-    storage.setItem(MODEL_KEY, m);
-  };
+  const pickModel = (m: string) => usePrefs.getState().setPrefs({ tripModel: m });
 
   const clear = () =>
     Alert.alert('Clear this conversation?', 'The trip board stays as it is.', [
@@ -139,16 +134,13 @@ function Chat({ id, data }: { id: string; data: TripChat }) {
       {
         text: 'Clear',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await tripsApi.clearChat(id);
-            setMessages([]);
-            applied.current = new Set();
-            void qc.invalidateQueries({ queryKey: tripKeys.chat(id) });
-          } catch (e) {
-            Alert.alert('Could not clear the conversation', errorText(e));
-          }
-        },
+        onPress: () =>
+          clearChat.mutate(undefined, {
+            onSuccess: () => {
+              setMessages([]);
+              applied.current = new Set();
+            },
+          }),
       },
     ]);
 
@@ -276,7 +268,7 @@ function ToolLine({ part }: { part: ToolPart }) {
         <Ionicons
           name={failed ? 'close-circle-outline' : 'checkmark-circle'}
           size={15}
-          color={failed ? theme.textSecondary : WRITE_TOOLS.has(name) ? '#6E7D6A' : theme.accent}
+          color={failed ? theme.textSecondary : WRITE_TOOLS.has(name) ? theme.success : theme.accent}
         />
       )}
       <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>

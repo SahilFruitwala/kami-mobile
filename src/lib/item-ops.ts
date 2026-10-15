@@ -1,5 +1,5 @@
-import { HIGHLIGHT_NOTE_MAX } from "@/lib/api/types";
-import type { Highlight, HighlightOp, TagOp } from "@/lib/api/types";
+import { HIGHLIGHT_NOTE_MAX } from '@/lib/api/types';
+import type { Highlight, HighlightOp, TagOp } from '@/lib/api/types';
 
 /**
  * Incremental edits to an item's tags / highlights.
@@ -19,9 +19,9 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function applyTagOps(tags: readonly string[], ops: readonly TagOp[]): string[] {
   let next = [...tags];
   for (const op of ops) {
-    if (op.op === "add") {
+    if (op.op === 'add') {
       if (op.tag && !next.some((t) => same(t, op.tag))) next = [...next, op.tag];
-    } else if (op.op === "remove") {
+    } else if (op.op === 'remove') {
       next = next.filter((t) => !same(t, op.tag));
     } else if (op.to) {
       next = next
@@ -45,10 +45,10 @@ export function applyHighlightOps(
 ): Highlight[] {
   let next = [...highlights];
   for (const op of ops) {
-    if (op.op === "add") {
+    if (op.op === 'add') {
       const h = op.highlight;
       if (!next.some((x) => x.id === h.id || x.text === h.text)) next = insertByCreatedAt(next, h);
-    } else if (op.op === "remove") {
+    } else if (op.op === 'remove') {
       next = next.filter((h) => h.id !== op.id);
     } else {
       next = next.map((h) =>

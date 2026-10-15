@@ -1,7 +1,8 @@
 import { AppState } from 'react-native';
 import * as Network from 'expo-network';
 
-import { API_URL, ApiError, NetworkError } from '@/lib/api/client';
+import { API_URL, NetworkError, isApiError } from '@/lib/api/client';
+import { isAuthError } from '@/lib/api/errors';
 import { libraryApi } from '@/lib/api/library';
 import { deleteFolderLocal, getItem, remapItemId, upsertFolderLocal, upsertItems } from '@/lib/db/items';
 import { nextPending, recordFailure, removeOp, type OutboxOp, type OutboxRow } from '@/lib/db/outbox';
@@ -18,7 +19,7 @@ async function send(op: OutboxOp) {
       const saved = await libraryApi.items.upsert(item);
       // The server dedups by URL and may answer with a different id — adopt it everywhere.
       await remapItemId(item.id, saved.id);
-      await upsertItems([{ ...saved, pending: false }], { silent: false });
+      await upsertItems([{ ...saved, pending: false }]);
       return;
     }
     case 'item.patch':
@@ -26,9 +27,8 @@ async function send(op: OutboxOp) {
       await libraryApi.items.patch(op.itemId, op.patch);
       return;
     case 'item.delete':
-      await libraryApi.items.remove(op.itemId).catch((e) => {
-        if (!(e instanceof ApiError && e.status === 404)) throw e;
-      });
+      // A 404 (already gone) is handled like any other by `step`.
+      await libraryApi.items.remove(op.itemId);
       return;
     case 'folder.add': {
       const saved = await libraryApi.folders.add({ id: op.id, name: op.name });
@@ -69,17 +69,17 @@ async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
     return 'continue';
   } catch (e) {
     // Rate limited: wait as long as the server asks.
-    if (e instanceof ApiError && e.status === 429) {
+    if (isApiError(e, 429)) {
       retryIn((e.retryAfter ?? 60) * 1000);
       return 'stop';
     }
     // Offline / auth hiccup: the reconnect and foreground triggers bring us back; poll as a fallback.
-    if (e instanceof NetworkError || (e instanceof ApiError && e.status === 401)) {
+    if (e instanceof NetworkError || isAuthError(e)) {
       retryIn(30_000);
       return 'stop';
     }
-    // 404 on a patch/rename of something already deleted elsewhere: nothing left to do.
-    if (e instanceof ApiError && e.status === 404) {
+    // 404: already deleted elsewhere (or never there) — nothing left to do.
+    if (isApiError(e, 404)) {
       await removeOp(row.seq);
       return 'continue';
     }

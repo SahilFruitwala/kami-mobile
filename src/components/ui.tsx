@@ -460,17 +460,23 @@ export function Sheet({
   );
 }
 
-export function timeAgo(ts: number) {
-  const m = Math.round((Date.now() - ts) / 60000);
-  if (m < 1) return 'now';
-  if (m < 60) return `${m}m`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.round(h / 24)}d`;
+/** A thin progress track. `value` is 0..1; `color` defaults to the accent. */
+export function ProgressBar({ value, height = 3, color }: { value: number; height?: number; color?: string }) {
+  const theme = useTheme();
+  const pct = Math.min(1, Math.max(0, value)) * 100;
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
+      style={[styles.track, { height, borderRadius: height / 2, backgroundColor: theme.backgroundSelected }]}>
+      <View style={{ height, width: `${pct}%`, backgroundColor: color ?? theme.accent }} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  track: { overflow: 'hidden' },
   flex: { flex: 1 },
   page: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
   header: { paddingHorizontal: Spacing.three, paddingTop: Spacing.three, paddingBottom: Spacing.two },
@@ -513,8 +519,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
     borderWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: 0,
     shadowOpacity: 0.18,

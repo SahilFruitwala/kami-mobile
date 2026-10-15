@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
-import { Button, Empty, NeedsAccount, timeAgo } from '@/components/ui';
+import { Button, Empty, NeedsAccount } from '@/components/ui';
 import { MaxContentWidth, Radius, Spacing, Type } from '@/constants/theme';
 import { aiKeys, useAiStatus } from '@/hooks/use-ai';
 import { useFeedActions } from '@/hooks/use-feeds';
@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { aiApi, type FeedDigest } from '@/lib/api/ai';
 import { describeError } from '@/lib/api/errors';
 import type { FeedEntryPage } from '@/lib/api/feeds';
+import { timeAgo } from '@/lib/format';
 import { serverReady } from '@/lib/server-ready';
 
 /** A digest of unread entries: picks worth your time, what the rest are about, what to skip (web `FeedDigest`). */

@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useNetworkState } from 'expo-network';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
@@ -62,10 +62,10 @@ export default function LibraryScreen() {
   const [topicPage, setTopicPage] = useState<TopicId | null>(null);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [refreshing, setRefreshing] = useState(false);
   const [picked, setPicked] = useState<ItemSummary | null>(null);
-  const selecting = selected.length > 0;
+  const selecting = selected.size > 0;
 
   // Opened from Folders & tags with a filter.
   const [applied, setApplied] = useState<string | null>(null);
@@ -146,11 +146,25 @@ export default function LibraryScreen() {
 
   const setMode = (next: Mode) => {
     setPrefs({ libraryView: next });
-    setSelected([]);
+    setSelected(new Set());
   };
-  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const done = () => setSelected([]);
+  const toggle = useCallback(
+    (id: string) =>
+      setSelected((s) => {
+        const next = new Set(s);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    [],
+  );
+  const done = () => setSelected(new Set());
+  const selectedIds = useMemo(() => [...selected], [selected]);
   const open = (id: string) => router.push({ pathname: '/article/[id]', params: { id } });
+  // List rows: a tap toggles while selecting, else opens the article.
+  const press = useCallback(
+    (id: string) => (selecting ? toggle(id) : router.push({ pathname: '/article/[id]', params: { id } })),
+    [selecting, toggle],
+  );
 
   const refresh = async () => {
     setRefreshing(true);
@@ -164,13 +178,13 @@ export default function LibraryScreen() {
   };
 
   const remove = () =>
-    Alert.alert('Delete articles?', `${selected.length} selected. This also removes their highlights.`, [
+    Alert.alert('Delete articles?', `${selected.size} selected. This also removes their highlights.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          void removeItems(selected);
+          void removeItems(selectedIds);
           done();
         },
       },
@@ -192,7 +206,7 @@ export default function LibraryScreen() {
       <PageHeader
         eyebrow="Personal library"
         icon="library-outline"
-        title={selecting ? `${selected.length} selected` : 'Your library'}
+        title={selecting ? `${selected.size} selected` : 'Your library'}
         stats={
           stats && !selecting
             ? [
@@ -211,7 +225,7 @@ export default function LibraryScreen() {
                 name={tab === 'archive' ? 'arrow-undo-outline' : 'archive-outline'}
                 label={tab === 'archive' ? 'Move to inbox' : 'Archive'}
                 onPress={() => {
-                  void setArchived(selected, tab !== 'archive');
+                  void setArchived(selectedIds, tab !== 'archive');
                   done();
                 }}
               />
@@ -219,7 +233,7 @@ export default function LibraryScreen() {
                 name="star-outline"
                 label="Favorite"
                 onPress={() => {
-                  void setFavorited(selected, true);
+                  void setFavorited(selectedIds, true);
                   done();
                 }}
               />
@@ -447,15 +461,7 @@ export default function LibraryScreen() {
               </View>
             );
           }
-          return (
-            <Row
-              item={row.item}
-              selecting={selecting}
-              selected={selected.includes(row.item.id)}
-              onPress={() => (selecting ? toggle(row.item.id) : open(row.item.id))}
-              onLongPress={() => toggle(row.item.id)}
-            />
-          );
+          return <Row item={row.item} selecting={selecting} selected={selected.has(row.item.id)} onOpen={press} onToggle={toggle} />;
         }}
       />
       {picked ? (
@@ -582,11 +588,20 @@ function BookSheet({ item, topic, onClose, onRead }: { item: ItemSummary; topic:
   );
 }
 
-function Row({ item, selecting, selected, onPress, onLongPress }: { item: ItemSummary; selecting: boolean; selected: boolean; onPress: () => void; onLongPress: () => void }) {
+type RowProps = {
+  item: ItemSummary;
+  selecting: boolean;
+  selected: boolean;
+  onOpen: (id: string) => void;
+  onToggle: (id: string) => void;
+};
+
+const Row = memo(function Row({ item, selecting, selected, onOpen, onToggle }: RowProps) {
   const theme = useTheme();
   const swiped = useRef(0);
-  const unlessSwiped = (fn: () => void) => () => {
-    if (Date.now() - swiped.current > 500) fn();
+  // A swipe can end in a tap (mouse release on web); ignore taps right after one.
+  const unlessSwiped = (fn: (id: string) => void) => () => {
+    if (Date.now() - swiped.current > 500) fn(item.id);
   };
   return (
     <SwipeRow
@@ -601,15 +616,15 @@ function Row({ item, selecting, selected, onPress, onLongPress }: { item: ItemSu
       right={{
         icon: item.archived ? 'arrow-undo-outline' : 'archive-outline',
         label: item.archived ? 'Inbox' : 'Archive',
-        color: '#4A774C',
+        color: theme.success,
         onAction: () => void setArchived([item.id], !item.archived),
       }}>
       <View style={{ backgroundColor: theme.background }}>
-        <ArticleRow article={item} selecting={selecting} selected={selected} onPress={unlessSwiped(onPress)} onLongPress={unlessSwiped(onLongPress)} />
+        <ArticleRow article={item} selecting={selecting} selected={selected} onPress={unlessSwiped(onOpen)} onLongPress={unlessSwiped(onToggle)} />
       </View>
     </SwipeRow>
   );
-}
+});
 
 /** The unsaved link on the clipboard (Android / web), `true` when iOS reports a URL, else false. */
 async function copiedLink(): Promise<string | boolean> {

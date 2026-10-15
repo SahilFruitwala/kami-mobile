@@ -1,6 +1,6 @@
-import '@/global.css';
-
 import { Platform } from 'react-native';
+
+import type { HighlightColorId } from '@/lib/api/types';
 
 /**
  * Gloss — the web app's theme: warm paper, editorial serif, near-monochrome chrome. Colour lives in
@@ -25,6 +25,8 @@ export const Colors = {
     accentRed: '#B8443A',
     danger: '#A6331B',
     ok: '#4A774C',
+    /** Done / chosen / progress underway. */
+    success: '#4A774C',
     shelf: '#D0C1AE',
     shelfTop: '#E2D6C6',
     shelfEdge: '#B9A891',
@@ -49,6 +51,7 @@ export const Colors = {
     accentRed: '#D9766A',
     danger: '#D9766A',
     ok: '#9DB89A',
+    success: '#9DB89A',
     shelf: '#4A3B2C',
     shelfTop: '#5C4A37',
     shelfEdge: '#33281E',
@@ -96,12 +99,14 @@ export function paperTheme(tone: PaperTone): Theme {
 }
 
 /** Ink colours, shared with the web app (vermilion / bamboo / sumi). Translucent so text stays legible. */
-export const HighlightColors = {
+export const HighlightColors: Record<HighlightColorId, string> = {
   vermilion: '#C84B3166',
   bamboo: '#6E7D6A77',
   sumi: '#43403A44',
-} as const;
-export type HighlightColor = keyof typeof HighlightColors;
+};
+export type HighlightColor = HighlightColorId;
+/** Every ink, in display order. */
+export const HIGHLIGHT_INKS = Object.keys(HighlightColors) as HighlightColor[];
 
 /** Opaque swatch colour for each ink. */
 export const HighlightSwatches: Record<HighlightColor, string> = { vermilion: '#C84B31', bamboo: '#6E7D6A', sumi: '#43403A' };
@@ -133,12 +138,16 @@ export const Type = {
   sansBold: 'Inter_700Bold',
 } as const;
 
-/** Corner radii (web: 10px controls, 12px search, 16px cards, pills everywhere else). */
-export const Radius = { control: 10, field: 12, card: 16, pill: 999 } as const;
 
 /** Gloss motion: ease-out curve and the three durations everything uses. */
 export const Motion = { quick: 100, fast: 180, slow: 300 } as const;
 
 export const Spacing = { half: 2, one: 4, two: 8, three: 16, four: 24, five: 32, six: 64 } as const;
+
+/**
+ * Corner radii. Gloss (web): 10px controls, 12px search fields, 16px cards, pills everywhere else.
+ * Also: tags and covers (sm), small surfaces (md), inputs and rows (lg), sheets (xl).
+ */
+export const Radius = { sm: 4, md: 8, control: 10, lg: 12, field: 12, card: 16, xl: 20, pill: 999 } as const;
 
 export const MaxContentWidth = 720;

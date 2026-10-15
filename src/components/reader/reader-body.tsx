@@ -3,7 +3,8 @@
 import { IS_DOM, type DOMProps } from 'expo/dom';
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
 
-import { paintHighlights, prepareArticle, selectionQuote, type PaintableHighlight } from '@/lib/reader-html';
+import { useLatest } from '@/hooks/use-latest';
+import { fromHighlightsKey, highlightsKey, paintHighlights, prepareArticle, selectionQuote, type PaintableHighlight } from '@/lib/reader-html';
 
 /** Colours and type for the page — the native side derives these from the paper tone and prefs. */
 export type ReaderLook = {
@@ -67,24 +68,21 @@ export default function ReaderBody(props: Props) {
   const lastQuote = useRef<string | null>(null);
   const restored = useRef(false);
   // Native actions change identity on every render; read them through a ref.
-  const actions = useRef(props);
-  useEffect(() => {
-    actions.current = props;
-  });
+  const actions = useLatest(props);
 
   const prepared = useMemo(() => prepareArticle(html, articleUrl, apiOrigin, nativeImages), [html, articleUrl, apiOrigin, nativeImages]);
   // A stable object: React 19 rewrites innerHTML whenever this prop's identity changes.
   const inner = useMemo(() => ({ __html: prepared.html }), [prepared]);
-  const paintKey = JSON.stringify(highlights.map((h) => [h.id, h.text, h.color]));
+  const paintKey = highlightsKey(highlights);
 
   useEffect(() => {
     void actions.current.onBlocks(prepared.blocks);
-  }, [prepared]);
+  }, [prepared, actions]);
 
   // Paint highlights in place so images and scroll position are untouched.
   useLayoutEffect(() => {
     if (!body.current) return;
-    paintHighlights(body.current, JSON.parse(paintKey).map(([id, text, color]: string[]) => ({ id, text, color })));
+    paintHighlights(body.current, fromHighlightsKey(paintKey));
   }, [paintKey, prepared]);
 
   useLayoutEffect(() => {
@@ -113,7 +111,7 @@ export default function ReaderBody(props: Props) {
     return () => {
       alive = false;
     };
-  }, [prepared]);
+  }, [prepared, actions]);
 
   // Resume where the reader left off (once, after the first layout).
   useEffect(() => {
@@ -146,7 +144,7 @@ export default function ReaderBody(props: Props) {
       el.removeEventListener('scroll', onScroll);
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [actions]);
 
   // Report the selection once the handles settle.
   useEffect(() => {
@@ -172,7 +170,7 @@ export default function ReaderBody(props: Props) {
       document.removeEventListener('selectionchange', onChange);
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [actions]);
 
   useEffect(() => {
     if (!props.clearSelection) return;

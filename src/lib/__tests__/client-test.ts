@@ -66,4 +66,41 @@ describe('api client', () => {
     mockFetch.mockResolvedValue(response(204, null));
     await expect(client.http.delete('/api/z')).resolves.toBeUndefined();
   });
+
+  it('lets the caller cancel any method and detaches from its signal afterwards', async () => {
+    const caller = new AbortController();
+    const remove = jest.spyOn(caller.signal, 'removeEventListener');
+    mockFetch.mockResolvedValue(response(200, { ok: true }));
+    await client.http.patch('/api/p', { a: 1 }, caller.signal);
+    const { signal } = mockFetch.mock.calls[0][1];
+    expect(signal.aborted).toBe(false);
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+
+
+    // Cancelling while the request is in flight aborts the fetch and surfaces as NetworkError.
+    const live = new AbortController();
+    mockFetch.mockImplementationOnce(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          if (init.signal.aborted) reject(new Error('aborted'));
+          init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const pending = client.http.post('/api/p', {}, live.signal);
+    live.abort();
+    await expect(pending).rejects.toBeInstanceOf(client.NetworkError);
+  });
+
+  it('streams with the same auth and error handling', async () => {
+    client.setTokenProvider(async () => 'tok');
+    const res = { ...response(200, null), body: { getReader: () => null } };
+    mockFetch.mockResolvedValueOnce(res);
+    await expect(client.http.stream('/api/s', { q: 1 }, new AbortController().signal)).resolves.toBe(res);
+    const [, init] = mockFetch.mock.calls[0];
+    expect(init.headers.accept).toBe('text/event-stream');
+    expect(init.headers.authorization).toBe('Bearer tok');
+
+    mockFetch.mockResolvedValueOnce(response(429, { error: 'Slow down' }, { 'retry-after': '60' }));
+    await expect(client.http.stream('/api/s', {}, new AbortController().signal)).rejects.toMatchObject({ status: 429, retryAfter: 60 });
+  });
 });

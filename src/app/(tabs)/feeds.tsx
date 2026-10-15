@@ -4,8 +4,9 @@ import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Notice, Screen, Segmented, Sheet, timeAgo } from '@/components/ui';
+import { Button, Chip, ChipRow, Empty, Field, IconButton, Notice, Screen, Segmented, Sheet } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { aiKeys, useAiStatus } from '@/hooks/use-ai';
 import { useFeedActions, useFeedEntries, useFeedsOverview } from '@/hooks/use-feeds';
@@ -13,22 +14,16 @@ import { useTheme } from '@/hooks/use-theme';
 import { aiApi } from '@/lib/api/ai';
 import { describeError } from '@/lib/api/errors';
 import type { FeedEntry, FeedEntryView } from '@/lib/api/feeds';
-import { serverReady } from '@/lib/server-ready';
+import { capitalize, timeAgo } from '@/lib/format';
 
 const VIEWS: FeedEntryView[] = ['unread', 'all', 'saved'];
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-const errorText = (e: unknown) => describeError(e, 'Something went wrong.');
 
 export default function FeedsScreen() {
-  if (!serverReady) {
-    return (
-      <Screen title="Your feeds" eyebrow="Feeds & newsletters" icon="logo-rss">
-        <NeedsAccount what="Feeds and newsletters" />
-      </Screen>
-    );
-  }
-  return <FeedsList />;
+  return (
+    <RequireServer what="Feeds and newsletters" title="Your feeds" eyebrow="Feeds & newsletters" icon="logo-rss">
+      <FeedsList />
+    </RequireServer>
+  );
 }
 
 function FeedsList() {
@@ -55,14 +50,14 @@ function FeedsList() {
   const save = useCallback(
     (e: FeedEntry) => {
       if (e.state === 'saved') return;
-      actions.save.mutate(e.id, { onError: (err) => Alert.alert('Could not save', errorText(err)) });
+      actions.save.mutate(e.id, { onError: (err) => Alert.alert('Could not save', describeError(err)) });
     },
     [actions.save],
   );
   const toggleRead = useCallback((e: FeedEntry) => e.state === null && actions.markRead.mutate([e.id]), [actions.markRead]);
 
   const refreshing = actions.refresh.isPending;
-  const refresh = () => actions.refresh.mutate({ feedId: feedId ?? undefined }, { onError: (err) => Alert.alert('Refresh failed', errorText(err)) });
+  const refresh = () => actions.refresh.mutate({ feedId: feedId ?? undefined }, { onError: (err) => Alert.alert('Refresh failed', describeError(err)) });
 
   return (
     <Screen
@@ -80,7 +75,7 @@ function FeedsList() {
         </>
       }>
       <View style={styles.seg}>
-        <Segmented<FeedEntryView> label="Entries" stretch value={view} onChange={setView} options={VIEWS.map((m) => ({ id: m, label: cap(m) }))} />
+        <Segmented<FeedEntryView> label="Entries" stretch value={view} onChange={setView} options={VIEWS.map((m) => ({ id: m, label: capitalize(m) }))} />
       </View>
       <ChipRow>
         <Chip label="All feeds" selected={!feedId} onPress={() => setFeedId(null)} />
@@ -106,7 +101,7 @@ function FeedsList() {
           entries.isPending ? (
             <Empty icon="hourglass-outline" title="Loading…" />
           ) : entries.isError ? (
-            <Empty icon="alert-circle-outline" title="Could not load entries" hint={errorText(entries.error)} />
+            <Empty icon="alert-circle-outline" title="Could not load entries" hint={describeError(entries.error)} />
           ) : !feeds.length ? (
             <Empty icon="newspaper-outline" title="No feeds yet" hint="Tap + to follow a site, blog or newsletter." />
           ) : (
@@ -237,7 +232,7 @@ function AddFeedSheet({ visible, onClose }: { visible: boolean; onClose: () => v
       />
       {add.isError ? (
         <ThemedText type="small" selectable themeColor="danger">
-          {errorText(add.error)}
+          {describeError(add.error)}
         </ThemedText>
       ) : null}
       <Button label={add.isPending ? 'Finding feed…' : 'Add'} disabled={!url.trim() || add.isPending} onPress={submit} />

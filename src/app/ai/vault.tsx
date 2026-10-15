@@ -7,11 +7,11 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, NeedsAccount } from '@/components/ui';
 import { MaxContentWidth, Radius, Spacing, Type } from '@/constants/theme';
 import { useAiStatus } from '@/hooks/use-ai';
-import { useDbQuery } from '@/hooks/use-library';
+import { useAllHighlights } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
 import { aiApi, type VaultFlashcard, type VaultSlipInput, type VaultThemes } from '@/lib/api/ai';
 import { describeError } from '@/lib/api/errors';
-import { listAllHighlights, type VaultHighlight } from '@/lib/db/items';
+import type { VaultHighlight } from '@/lib/db/items';
 import { serverReady } from '@/lib/server-ready';
 
 /** Most slips sent for themes; the server makes flashcards from the first 40. */
@@ -38,7 +38,7 @@ export default function VaultPatternsScreen() {
   const theme = useTheme();
   const ai = useAiStatus();
   const { ink, q } = useLocalSearchParams<{ ink?: string; q?: string }>();
-  const { data } = useDbQuery(listAllHighlights, []);
+  const { data } = useAllHighlights();
   const slips = useMemo(() => vaultFilter(data ?? [], ink, q).slice(0, MAX_SLIPS), [data, ink, q]);
   const byId = useMemo(() => new Map(slips.map((s) => [s.id, s])), [slips]);
   const [result, setResult] = useState<Result>(null);

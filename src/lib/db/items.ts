@@ -191,7 +191,7 @@ const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_n
     archived = excluded.archived, favorited = excluded.favorited, folder_id = excluded.folder_id, note = excluded.note,
     tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending`;
 
-export async function upsertItems(items: (LibraryItem & { pending?: boolean })[], opts: { silent?: boolean } = {}) {
+export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]) {
   if (!items.length) return;
   const db = await getDb();
   await db.withTransactionAsync(async () => {
@@ -208,49 +208,41 @@ export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]
       await stmt.finalizeAsync();
     }
   });
-  if (!opts.silent) notifyDbChange();
+  notifyDbChange(['items']);
 }
 
-/** Apply a partial local edit (scalar fields + tags/highlights arrays). */
-export async function patchItemLocal(
-  id: string,
-  patch: Partial<Pick<LibraryItem, 'archived' | 'favorited' | 'note' | 'folderId' | 'tags' | 'highlights' | 'title'>>,
-) {
+export type LocalPatch = Partial<Pick<LibraryItem, 'archived' | 'favorited' | 'note' | 'folderId' | 'tags' | 'highlights' | 'title'>>;
+
+/** Column assignments for one patch (scalar fields + tags/highlights arrays). */
+function patchSql(patch: LocalPatch): { sets: string[]; args: (string | number | null)[] } {
   const sets: string[] = [];
   const args: (string | number | null)[] = [];
-  if (patch.archived !== undefined) {
-    sets.push('archived = ?');
-    args.push(patch.archived ? 1 : 0);
-  }
-  if (patch.favorited !== undefined) {
-    sets.push('favorited = ?');
-    args.push(patch.favorited ? 1 : 0);
-  }
-  if (patch.note !== undefined) {
-    sets.push('note = ?');
-    args.push(patch.note);
-  }
-  if (patch.folderId !== undefined) {
-    sets.push('folder_id = ?');
-    args.push(patch.folderId);
-  }
-  if (patch.title !== undefined) {
-    sets.push('title = ?');
-    args.push(patch.title);
-  }
-  if (patch.tags !== undefined) {
-    sets.push('tags_json = ?');
-    args.push(JSON.stringify(patch.tags));
-  }
-  if (patch.highlights !== undefined) {
-    sets.push('highlights_json = ?');
-    args.push(JSON.stringify(patch.highlights));
-  }
-  if (!sets.length) return;
-  const db = await getDb();
-  await db.runAsync(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, [...args, id]);
-  notifyDbChange();
+  const set = (column: string, value: string | number | null) => {
+    sets.push(`${column} = ?`);
+    args.push(value);
+  };
+  if (patch.archived !== undefined) set('archived', patch.archived ? 1 : 0);
+  if (patch.favorited !== undefined) set('favorited', patch.favorited ? 1 : 0);
+  if (patch.note !== undefined) set('note', patch.note);
+  if (patch.folderId !== undefined) set('folder_id', patch.folderId);
+  if (patch.title !== undefined) set('title', patch.title);
+  if (patch.tags !== undefined) set('tags_json', JSON.stringify(patch.tags));
+  if (patch.highlights !== undefined) set('highlights_json', JSON.stringify(patch.highlights));
+  return { sets, args };
 }
+
+/** Apply local edits to many items in one transaction, with a single change notification. */
+export async function patchItemsLocal(entries: readonly { id: string; patch: LocalPatch }[]) {
+  const work = entries.map((e) => ({ id: e.id, ...patchSql(e.patch) })).filter((e) => e.sets.length);
+  if (!work.length) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const w of work) await db.runAsync(`UPDATE items SET ${w.sets.join(', ')} WHERE id = ?`, [...w.args, w.id]);
+  });
+  notifyDbChange(['items']);
+}
+
+export const patchItemLocal = (id: string, patch: LocalPatch) => patchItemsLocal([{ id, patch }]);
 
 export async function deleteItemsLocal(ids: string[]) {
   if (!ids.length) return;
@@ -261,7 +253,7 @@ export async function deleteItemsLocal(ids: string[]) {
       await db.runAsync('DELETE FROM progress WHERE item_id = ?', id);
     }
   });
-  notifyDbChange();
+  notifyDbChange(['items', 'progress']);
 }
 
 /** The server may answer an upsert with a different id (URL dedup). */
@@ -274,7 +266,7 @@ export async function remapItemId(oldId: string, newId: string) {
     await db.runAsync('UPDATE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
     await db.runAsync('UPDATE outbox SET item_id = ? WHERE item_id = ?', newId, oldId);
   });
-  notifyDbChange();
+  notifyDbChange(['items', 'progress', 'outbox']);
 }
 
 /** Link-only saves still waiting for their article text, oldest first. */
@@ -303,13 +295,13 @@ export async function replaceFolders(folders: Folder[]) {
     await db.runAsync('DELETE FROM folders');
     for (const f of folders) await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?)', f.id, f.name);
   });
-  notifyDbChange();
+  notifyDbChange(['folders']);
 }
 
 export async function upsertFolderLocal(f: Folder) {
   const db = await getDb();
   await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name', f.id, f.name);
-  notifyDbChange();
+  notifyDbChange(['folders']);
 }
 
 export async function deleteFolderLocal(id: string) {
@@ -318,7 +310,7 @@ export async function deleteFolderLocal(id: string) {
     await db.runAsync('DELETE FROM folders WHERE id = ?', id);
     await db.runAsync('UPDATE items SET folder_id = NULL WHERE folder_id = ?', id);
   });
-  notifyDbChange();
+  notifyDbChange(['folders', 'items']);
 }
 
 /* ---------- reading progress (local only, like the web) ---------- */
