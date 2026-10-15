@@ -7,21 +7,25 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 
 import { ExtractForm } from '@/components/extract-form';
 import HtmlView from '@/components/html-view';
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Empty, IconButton, NeedsAccount, Sheet, timeAgo } from '@/components/ui';
+import { Button, Empty, IconButton, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useExtractActions, useExtractResults, useExtractsOverview } from '@/hooks/use-extracts';
 import { useTheme } from '@/hooks/use-theme';
 import type { ExtractResult, ExtractSource } from '@/lib/api/extracts';
-import { serverReady } from '@/lib/server-ready';
 import { describeError } from '@/lib/api/errors';
+import { timeAgo } from '@/lib/format';
 
 type Actions = ReturnType<typeof useExtractActions>;
 
 export default function ExtractScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  if (!serverReady) return <NeedsAccount what="Extracts" />;
-  return <Loader id={id} />;
+  return (
+    <RequireServer what="Extracts">
+      <Loader id={id} />
+    </RequireServer>
+  );
 }
 
 function Loader({ id }: { id: string }) {

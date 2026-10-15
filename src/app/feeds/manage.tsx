@@ -2,20 +2,24 @@ import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Empty, Field, IconButton, NeedsAccount, Sheet, timeAgo } from '@/components/ui';
+import { Button, Empty, Field, IconButton, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useFeedActions, useFeedsOverview } from '@/hooks/use-feeds';
 import { useTheme } from '@/hooks/use-theme';
 import type { FeedSummary } from '@/lib/api/feeds';
 import { exportOpml, importOpml } from '@/lib/export';
-import { serverReady } from '@/lib/server-ready';
 import { describeError } from '@/lib/api/errors';
+import { timeAgo } from '@/lib/format';
 
 /** Subscriptions (rename, unfollow, errors), the newsletter address, and OPML in / out. */
 export default function ManageFeedsScreen() {
-  if (!serverReady) return <NeedsAccount what="Feeds and newsletters" />;
-  return <Manage />;
+  return (
+    <RequireServer what="Feeds and newsletters">
+      <Manage />
+    </RequireServer>
+  );
 }
 
 function Manage() {

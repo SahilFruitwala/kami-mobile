@@ -25,6 +25,16 @@ export const useTrip = (id: string) => useQuery({ queryKey: tripKeys.detail(id),
 export const useTripChat = (id: string) =>
   useQuery({ queryKey: tripKeys.chat(id), queryFn: () => tripsApi.chat(id), enabled: serverReady && !!id, staleTime: Infinity });
 
+/** Forget the agent conversation (the board is unchanged). */
+export function useClearTripChat(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => tripsApi.clearChat(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: tripKeys.chat(id) }),
+    meta: { errorTitle: 'Could not clear the conversation' },
+  });
+}
+
 export function useCreateTrip() {
   const qc = useQueryClient();
   return useMutation({

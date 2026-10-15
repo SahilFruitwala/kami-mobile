@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { DateStepper, DayCount } from '@/components/date-stepper';
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Empty, Field, IconButton, NeedsAccount, Sheet, timeAgo } from '@/components/ui';
+import { Button, Empty, Field, IconButton, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useCreateTrip, useTripsList } from '@/hooks/use-trips';
 import { useTheme } from '@/hooks/use-theme';
@@ -13,6 +14,7 @@ import type { TripSummary } from '@/lib/api/trips';
 import { serverReady } from '@/lib/server-ready';
 import { formatRange } from '@/lib/trip-days';
 import { describeError } from '@/lib/api/errors';
+import { timeAgo } from '@/lib/format';
 
 export default function TripsScreen() {
   const [creating, setCreating] = useState(false);
@@ -21,7 +23,9 @@ export default function TripsScreen() {
       <Stack.Screen
         options={{ headerRight: () => (serverReady ? <IconButton name="add-circle-outline" label="New trip" onPress={() => setCreating(true)} /> : null) }}
       />
-      {serverReady ? <Trips onNew={() => setCreating(true)} /> : <NeedsAccount what="Trips" />}
+      <RequireServer what="Trips">
+        <Trips onNew={() => setCreating(true)} />
+      </RequireServer>
       <NewTrip visible={creating} onClose={() => setCreating(false)} />
     </>
   );

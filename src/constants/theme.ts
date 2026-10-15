@@ -13,6 +13,10 @@ export const Colors = {
     accent: '#B5502D',
     border: '#E4DDCC',
     danger: '#B23A2B',
+    /** Bamboo: done / chosen / progress underway. */
+    success: '#6E7D6A',
+    /** Text and icons on an accent fill. */
+    onAccent: '#FFFFFF',
   },
   dark: {
     text: '#ECE7DD',
@@ -23,6 +27,8 @@ export const Colors = {
     accent: '#E08A64',
     border: '#2F2C27',
     danger: '#E8735F',
+    success: '#6E7D6A',
+    onAccent: '#FFFFFF',
   },
 } as const;
 
@@ -52,6 +58,8 @@ export function paperTheme(tone: PaperTone): Theme {
     accent: p.accent,
     border: p.border,
     danger: tone === 'night' ? Colors.dark.danger : Colors.light.danger,
+    success: Colors.light.success,
+    onAccent: Colors.light.onAccent,
   };
 }
 
@@ -78,5 +86,8 @@ export const Fonts = Platform.select({
 });
 
 export const Spacing = { half: 2, one: 4, two: 8, three: 16, four: 24, five: 32, six: 64 } as const;
+
+/** Corner radii: tags and covers (sm), inputs, cards and buttons (lg), sheets (xl), chips and pills (pill). */
+export const Radius = { sm: 4, md: 8, lg: 12, xl: 20, pill: 999 } as const;
 
 export const MaxContentWidth = 720;

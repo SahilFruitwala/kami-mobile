@@ -3,27 +3,25 @@ import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Notice, Screen, Sheet, timeAgo } from '@/components/ui';
+import { Button, Chip, ChipRow, Empty, Field, IconButton, Notice, Screen, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useFeedActions, useFeedEntries, useFeedsOverview } from '@/hooks/use-feeds';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
 import type { FeedEntry, FeedEntryView } from '@/lib/api/feeds';
-import { serverReady } from '@/lib/server-ready';
+import { timeAgo } from '@/lib/format';
 
 const VIEWS: FeedEntryView[] = ['unread', 'all', 'saved'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 export default function FeedsScreen() {
-  if (!serverReady) {
-    return (
-      <Screen title="Feeds">
-        <NeedsAccount what="Feeds and newsletters" />
-      </Screen>
-    );
-  }
-  return <FeedsList />;
+  return (
+    <RequireServer what="Feeds and newsletters" title="Feeds">
+      <FeedsList />
+    </RequireServer>
+  );
 }
 
 function FeedsList() {

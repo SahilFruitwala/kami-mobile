@@ -8,7 +8,6 @@ import { Alert } from 'react-native';
 
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { showToast } from '@/components/toast';
-import { timeAgo } from '@/components/ui';
 import { paperLabel } from '@/constants/theme';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
@@ -20,6 +19,7 @@ import { serverReady } from '@/lib/server-ready';
 import { clearImageCache, imageCacheSize } from '@/lib/reader-images';
 import { redownloadLibrary, syncNow } from '@/lib/sync/bootstrap';
 import { describeError } from '@/lib/api/errors';
+import { timeAgo } from '@/lib/format';
 
 const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'system', label: 'System' },

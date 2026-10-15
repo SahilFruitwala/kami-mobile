@@ -3,27 +3,24 @@ import { memo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Cover } from '@/components/cover';
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, Field, IconButton, NeedsAccount, Screen } from '@/components/ui';
+import { Chip, ChipRow, Empty, Field, IconButton, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useShelfItemActions } from '@/hooks/use-shelf-item-actions';
 import { useShelfCounts, useShelfItems } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
-import { serverReady } from '@/lib/server-ready';
 import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
 import { describeError } from '@/lib/api/errors';
 
 export default function ShelvesScreen() {
-  if (!serverReady) {
-    return (
-      <Screen title="Shelves">
-        <NeedsAccount what="Shelves" />
-      </Screen>
-    );
-  }
-  return <Shelves />;
+  return (
+    <RequireServer what="Shelves" title="Shelves">
+      <Shelves />
+    </RequireServer>
+  );
 }
 
 function Shelves() {

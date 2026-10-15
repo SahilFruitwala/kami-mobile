@@ -20,6 +20,7 @@ export const invalidateShelves = (qc: QueryClient) => qc.invalidateQueries({ que
 
 const PAGE = 30;
 const LOOKUP_STALE = 10 * 60_000;
+const EPISODES_STALE = 60 * 60_000;
 
 export const useShelfCounts = () => useQuery({ queryKey: shelfKeys.counts(), queryFn: shelvesApi.counts, enabled: serverReady });
 
@@ -58,7 +59,7 @@ export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
 }
 
 export function useShowSeasons(id: string) {
-  return useQuery({ queryKey: shelfKeys.seasons(id), queryFn: () => shelvesApi.tv.seasons(id), enabled: serverReady, staleTime: 60 * 60_000 });
+  return useQuery({ queryKey: shelfKeys.seasons(id), queryFn: () => shelvesApi.tv.seasons(id), enabled: serverReady, staleTime: EPISODES_STALE });
 }
 
 export function useSeasonEpisodes(id: string, season: number | null) {
@@ -66,7 +67,7 @@ export function useSeasonEpisodes(id: string, season: number | null) {
     queryKey: shelfKeys.episodes(id, season ?? -1),
     queryFn: () => shelvesApi.tv.episodes(id, season!),
     enabled: serverReady && season != null,
-    staleTime: 60 * 60_000,
+    staleTime: EPISODES_STALE,
   });
 }
 
@@ -85,6 +86,25 @@ export function useBookPageCount(id: string, enabled: boolean) {
     retry: false,
   });
 }
+
+/** Mark a whole season watched or unwatched. Reads its episode numbers through the cache, then sends them. */
+export function useMarkSeason(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ season, watched }: { season: number; watched: boolean }) => {
+      const episodes = await qc.fetchQuery({
+        queryKey: shelfKeys.episodes(id, season),
+        queryFn: () => shelvesApi.tv.episodes(id, season),
+        staleTime: EPISODES_STALE,
+      });
+      await shelvesApi.tv.setSeasonWatched(id, season, episodes.map((e) => e.number), watched);
+    },
+    onSettled: () => invalidateShelves(qc),
+  });
+}
+
+/** Read a product page for the wishlist (title, image, price…); null when nothing usable was found. */
+export const useLinkPreview = () => useMutation({ mutationFn: (url: string) => lookupApi.link(url) });
 
 export function useShelfMutations() {
   const qc = useQueryClient();

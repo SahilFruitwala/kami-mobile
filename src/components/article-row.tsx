@@ -4,8 +4,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { ItemSummary } from '@/lib/db/items';
+import { timeAgo } from '@/lib/format';
 import { ThemedText } from './themed-text';
-import { timeAgo } from './ui';
 
 export function ArticleRow({
   article,
