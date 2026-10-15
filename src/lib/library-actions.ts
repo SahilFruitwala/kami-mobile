@@ -3,20 +3,29 @@ import { randomUUID } from 'expo-crypto';
 import { articlesApi } from '@/lib/api/articles';
 import { API_URL, ApiError } from '@/lib/api/client';
 import { isAuthError, isTransient } from '@/lib/api/errors';
-import { libraryApi } from '@/lib/api/library';
-import { HIGHLIGHT_NOTE_MAX, type Article, type Highlight, type HighlightColorId, type LibraryItem } from '@/lib/api/types';
+import { libraryApi, type LibraryItemPatch } from '@/lib/api/library';
+import {
+  HIGHLIGHT_NOTE_MAX,
+  type Article,
+  type Highlight,
+  type HighlightColorId,
+  type HighlightOp,
+  type LibraryItem,
+  type TagOp,
+} from '@/lib/api/types';
 import {
   deleteFolderLocal,
   deleteItemsLocal,
   findItemIdByUrl,
   getItem,
   itemsWithTag,
-  patchItemLocal,
+  patchItemsLocal,
   pendingItemIds,
   upsertFolderLocal,
   upsertItems,
+  type LocalPatch,
 } from '@/lib/db/items';
-import { enqueue } from '@/lib/db/outbox';
+import { enqueue, enqueueAll } from '@/lib/db/outbox';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
 import { normalizeTag, normalizeUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
@@ -150,119 +159,95 @@ export async function saveLinks(urls: string[]): Promise<BulkResult> {
   }
 }
 
-export async function setArchived(ids: string[], archived: boolean) {
-  for (const id of ids) {
-    await patchItemLocal(id, { archived });
-    await enqueue({ kind: 'item.patch', itemId: id, patch: { archived } });
-  }
+type ItemEdit = { id: string; local: LocalPatch; remote: LibraryItemPatch };
+
+/** The one write path for item edits: apply locally and queue the server patches, each in one transaction. */
+async function commitEdits(edits: readonly ItemEdit[]) {
+  if (!edits.length) return;
+  await patchItemsLocal(edits.map((e) => ({ id: e.id, patch: e.local })));
+  await enqueueAll(edits.map((e) => ({ kind: 'item.patch' as const, itemId: e.id, patch: e.remote })));
   kick();
 }
 
-export async function setFavorited(ids: string[], favorited: boolean) {
-  for (const id of ids) {
-    await patchItemLocal(id, { favorited });
-    await enqueue({ kind: 'item.patch', itemId: id, patch: { favorited } });
-  }
-  kick();
-}
+/** The same scalar change on every id (the local and server patch are identical). */
+const commitScalar = (ids: readonly string[], patch: Pick<LibraryItemPatch, 'archived' | 'favorited' | 'note' | 'folderId'>) =>
+  commitEdits(ids.map((id) => ({ id, local: patch, remote: patch })));
 
-export async function setNote(id: string, note: string) {
-  await patchItemLocal(id, { note });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { note } });
-  kick();
-}
+export const setArchived = (ids: string[], archived: boolean) => commitScalar(ids, { archived });
 
-export async function setFolder(id: string, folderId: string | null) {
-  await patchItemLocal(id, { folderId });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { folderId } });
-  kick();
-}
+export const setFavorited = (ids: string[], favorited: boolean) => commitScalar(ids, { favorited });
+
+export const setNote = (id: string, note: string) => commitScalar([id], { note });
+
+export const setFolder = (id: string, folderId: string | null) => commitScalar([id], { folderId });
 
 export async function removeItems(ids: string[]) {
   await deleteItemsLocal(ids);
-  for (const id of ids) await enqueue({ kind: 'item.delete', itemId: id });
+  await enqueueAll(ids.map((id) => ({ kind: 'item.delete' as const, itemId: id })));
   kick();
 }
 
 /* ---------- tags ---------- */
 
+/** Apply one tag op to an item's current tags and queue the op (it merges on the server). */
+const tagEdit = (item: { id: string; tags: string[] }, op: TagOp): ItemEdit => ({
+  id: item.id,
+  local: { tags: applyTagOps(item.tags, [op]) },
+  remote: { tagOps: [op] },
+});
+
 export async function addTag(id: string, raw: string) {
   const tag = normalizeTag(raw);
   const item = await getItem(id);
   if (!tag || !item) return;
-  await patchItemLocal(id, { tags: applyTagOps(item.tags, [{ op: 'add', tag }]) });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { tagOps: [{ op: 'add', tag }] } });
-  kick();
+  await commitEdits([tagEdit(item, { op: 'add', tag })]);
 }
 
 export async function removeTag(id: string, tag: string) {
   const item = await getItem(id);
   if (!item) return;
-  await patchItemLocal(id, { tags: applyTagOps(item.tags, [{ op: 'remove', tag }]) });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { tagOps: [{ op: 'remove', tag }] } });
-  kick();
+  await commitEdits([tagEdit(item, { op: 'remove', tag })]);
 }
 
 /** Rename a tag on every article that has it (a `rename` op per item, which merges on the server). */
 export async function renameTag(from: string, raw: string) {
   const to = normalizeTag(raw);
   if (!to || to === from) return;
-  for (const item of await itemsWithTag(from)) {
-    const op = { op: 'rename' as const, from, to };
-    await patchItemLocal(item.id, { tags: applyTagOps(item.tags, [op]) });
-    await enqueue({ kind: 'item.patch', itemId: item.id, patch: { tagOps: [op] } });
-  }
-  kick();
+  await commitEdits((await itemsWithTag(from)).map((item) => tagEdit(item, { op: 'rename', from, to })));
 }
 
 /** Remove a tag from every article. */
 export async function deleteTag(tag: string) {
-  for (const item of await itemsWithTag(tag)) {
-    const op = { op: 'remove' as const, tag };
-    await patchItemLocal(item.id, { tags: applyTagOps(item.tags, [op]) });
-    await enqueue({ kind: 'item.patch', itemId: item.id, patch: { tagOps: [op] } });
-  }
-  kick();
+  await commitEdits((await itemsWithTag(tag)).map((item) => tagEdit(item, { op: 'remove', tag })));
 }
 
 /* ---------- highlights ---------- */
 
+async function editHighlights(id: string, op: HighlightOp): Promise<boolean> {
+  const item = await getItem(id);
+  if (!item) return false;
+  await commitEdits([{ id, local: { highlights: applyHighlightOps(item.highlights, [op]) }, remote: { highlightOps: [op] } }]);
+  return true;
+}
+
 export async function addHighlight(id: string, text: string, color: HighlightColorId, note = ''): Promise<Highlight | null> {
   const quote = text.replace(/\s+/g, ' ').trim();
-  const item = await getItem(id);
-  if (!quote || !item) return null;
+  if (!quote) return null;
   const highlight: Highlight = { id: randomUUID(), text: quote, note: note.slice(0, HIGHLIGHT_NOTE_MAX), createdAt: Date.now(), color };
-  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [{ op: 'add', highlight }]) });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [{ op: 'add', highlight }] } });
-  kick();
-  return highlight;
+  return (await editHighlights(id, { op: 'add', highlight })) ? highlight : null;
 }
 
 export async function updateHighlight(id: string, highlightId: string, change: { color?: HighlightColorId; note?: string }) {
-  const item = await getItem(id);
-  if (!item) return;
-  const op = { op: 'update' as const, id: highlightId, ...change };
-  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [op]) });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [op] } });
-  kick();
+  await editHighlights(id, { op: 'update', id: highlightId, ...change });
 }
 
 export async function removeHighlight(id: string, highlightId: string) {
-  const item = await getItem(id);
-  if (!item) return;
-  const op = { op: 'remove' as const, id: highlightId };
-  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [op]) });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [op] } });
-  kick();
+  await editHighlights(id, { op: 'remove', id: highlightId });
 }
 
 /** Undo a removal: put the highlight back with its original id, note and date. */
 export async function restoreHighlight(id: string, highlight: Highlight) {
-  const item = await getItem(id);
-  if (!item) return;
-  await patchItemLocal(id, { highlights: applyHighlightOps(item.highlights, [{ op: 'add', highlight }]) });
-  await enqueue({ kind: 'item.patch', itemId: id, patch: { highlightOps: [{ op: 'add', highlight }] } });
-  kick();
+  await editHighlights(id, { op: 'add', highlight });
 }
 
 /* ---------- folders ---------- */

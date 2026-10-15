@@ -35,32 +35,42 @@ export function mergePatches(a: LibraryItemPatch, b: LibraryItemPatch): LibraryI
   return merged;
 }
 
-/** Queue a write. Coalesces patches per item and cancels pending work for a deleted item. */
-export async function enqueue(op: OutboxOp) {
-  const db = await getDb();
+type Db = Awaited<ReturnType<typeof getDb>>;
+
+/** One queued write, inside the caller's transaction. */
+async function enqueueIn(db: Db, op: OutboxOp) {
   const itemId = opItemId(op);
-  await db.withTransactionAsync(async () => {
-    if (itemId && op.kind === 'item.delete') {
-      const pending = await db.getAllAsync<{ kind: string }>('SELECT kind FROM outbox WHERE item_id = ? AND failed = 0', itemId);
-      await db.runAsync('DELETE FROM outbox WHERE item_id = ?', itemId);
-      // Never reached the server → nothing to delete there.
-      if (pending.some((p) => p.kind === 'item.upsert')) return;
+  if (itemId && op.kind === 'item.delete') {
+    const pending = await db.getAllAsync<{ kind: string }>('SELECT kind FROM outbox WHERE item_id = ? AND failed = 0', itemId);
+    await db.runAsync('DELETE FROM outbox WHERE item_id = ?', itemId);
+    // Never reached the server → nothing to delete there.
+    if (pending.some((p) => p.kind === 'item.upsert')) return;
+  }
+  if (itemId && op.kind === 'item.patch') {
+    const last = await db.getFirstAsync<DbRow>('SELECT * FROM outbox WHERE item_id = ? AND failed = 0 ORDER BY seq DESC LIMIT 1', itemId);
+    if (last?.kind === 'item.patch') {
+      const prev = JSON.parse(last.payload_json) as Extract<OutboxOp, { kind: 'item.patch' }>;
+      const next: OutboxOp = { kind: 'item.patch', itemId, patch: mergePatches(prev.patch, op.patch) };
+      await db.runAsync('UPDATE outbox SET payload_json = ?, attempts = 0, last_error = NULL WHERE seq = ?', JSON.stringify(next), last.seq);
+      return;
     }
-    if (itemId && op.kind === 'item.patch') {
-      const last = await db.getFirstAsync<DbRow>('SELECT * FROM outbox WHERE item_id = ? AND failed = 0 ORDER BY seq DESC LIMIT 1', itemId);
-      if (last?.kind === 'item.patch') {
-        const prev = JSON.parse(last.payload_json) as Extract<OutboxOp, { kind: 'item.patch' }>;
-        const next: OutboxOp = { kind: 'item.patch', itemId, patch: mergePatches(prev.patch, op.patch) };
-        await db.runAsync('UPDATE outbox SET payload_json = ?, attempts = 0, last_error = NULL WHERE seq = ?', JSON.stringify(next), last.seq);
-        return;
-      }
-      // A queued upsert already carries the full current item, so a later patch is redundant.
-      if (last?.kind === 'item.upsert') return;
-    }
-    await db.runAsync('INSERT INTO outbox (kind, item_id, payload_json, created_at) VALUES (?, ?, ?, ?)', op.kind, itemId, JSON.stringify(op), Date.now());
-  });
-  notifyDbChange();
+    // A queued upsert already carries the full current item, so a later patch is redundant.
+    if (last?.kind === 'item.upsert') return;
+  }
+  await db.runAsync('INSERT INTO outbox (kind, item_id, payload_json, created_at) VALUES (?, ?, ?, ?)', op.kind, itemId, JSON.stringify(op), Date.now());
 }
+
+/** Queue writes in one transaction. Coalesces patches per item and cancels pending work for a deleted item. */
+export async function enqueueAll(ops: readonly OutboxOp[]) {
+  if (!ops.length) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const op of ops) await enqueueIn(db, op);
+  });
+  notifyDbChange(['outbox']);
+}
+
+export const enqueue = (op: OutboxOp) => enqueueAll([op]);
 
 export async function nextPending(): Promise<OutboxRow | null> {
   const db = await getDb();
@@ -71,14 +81,14 @@ export async function nextPending(): Promise<OutboxRow | null> {
 export async function removeOp(seq: number) {
   const db = await getDb();
   await db.runAsync('DELETE FROM outbox WHERE seq = ?', seq);
-  notifyDbChange();
+  notifyDbChange(['outbox']);
 }
 
 /** Record a failure; after `maxAttempts` the op moves to "sync issues" (failed = 1). */
 export async function recordFailure(seq: number, error: string, maxAttempts = 5) {
   const db = await getDb();
   await db.runAsync('UPDATE outbox SET attempts = attempts + 1, last_error = ?, failed = (attempts + 1 >= ?) WHERE seq = ?', error, maxAttempts, seq);
-  notifyDbChange();
+  notifyDbChange(['outbox']);
 }
 
 export async function pendingCount(): Promise<number> {
@@ -98,14 +108,14 @@ export async function retryFailed(seq?: number) {
   const db = await getDb();
   if (seq === undefined) await db.runAsync('UPDATE outbox SET failed = 0, attempts = 0, last_error = NULL WHERE failed = 1');
   else await db.runAsync('UPDATE outbox SET failed = 0, attempts = 0, last_error = NULL WHERE seq = ?', seq);
-  notifyDbChange();
+  notifyDbChange(['outbox']);
 }
 
 export async function discardFailed(seq?: number) {
   const db = await getDb();
   if (seq === undefined) await db.runAsync('DELETE FROM outbox WHERE failed = 1');
   else await db.runAsync('DELETE FROM outbox WHERE seq = ?', seq);
-  notifyDbChange();
+  notifyDbChange(['outbox']);
 }
 
 /** Item ids that still have unsent writes — used so a server refresh never overwrites local edits. */

@@ -6,8 +6,8 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Screen, Sheet } from '@/components/ui';
 import { HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useDbQuery } from '@/hooks/use-library';
-import { listAllHighlights, type VaultHighlight } from '@/lib/db/items';
+import { useAllHighlights } from '@/hooks/use-library';
+import type { VaultHighlight } from '@/lib/db/items';
 import { removeHighlight, updateHighlight } from '@/lib/library-actions';
 
 const INKS = Object.keys(HighlightSwatches) as HighlightColor[];
@@ -15,7 +15,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 export default function VaultScreen() {
   const theme = useTheme();
-  const { data, error } = useDbQuery(listAllHighlights, []);
+  const { data, error } = useAllHighlights();
   const [ink, setInk] = useState<HighlightColor | null>(null);
   const [query, setQuery] = useState('');
   const [edit, setEdit] = useState<VaultHighlight | null>(null);

@@ -19,7 +19,7 @@ async function send(op: OutboxOp) {
       const saved = await libraryApi.items.upsert(item);
       // The server dedups by URL and may answer with a different id — adopt it everywhere.
       await remapItemId(item.id, saved.id);
-      await upsertItems([{ ...saved, pending: false }], { silent: false });
+      await upsertItems([{ ...saved, pending: false }]);
       return;
     }
     case 'item.patch':
