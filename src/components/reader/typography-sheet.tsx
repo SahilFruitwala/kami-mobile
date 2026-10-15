@@ -2,8 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Chip, Sheet } from '@/components/ui';
-import { PAPER_TONES, Spacing } from '@/constants/theme';
-import { capitalize } from '@/lib/format';
+import { PAPER_TONES, paperLabel, Spacing } from '@/constants/theme';
 import { FONT_SIZE, LINE_HEIGHTS, READER_FONT_IDS, READER_FONTS, usePrefs } from '@/lib/prefs';
 
 /** Font, size, line height and paper tone for the reader (device prefs, applied live). */
@@ -27,7 +26,7 @@ export function TypographySheet({ visible, onClose }: { visible: boolean; onClos
       </View>
       <View style={styles.rowWrap}>
         {PAPER_TONES.map((p) => (
-          <Chip key={p} label={capitalize(p)} selected={prefs.paper === p} onPress={() => setPrefs({ paper: p })} />
+          <Chip key={p} label={paperLabel(p)} selected={prefs.paper === p} onPress={() => setPrefs({ paper: p })} />
         ))}
       </View>
     </Sheet>

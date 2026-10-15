@@ -1,7 +1,7 @@
 import { Picker, Slider, Switch } from '@expo/ui';
 
 import { ControlRow, GroupedList, InfoRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
-import { HIGHLIGHT_INKS, PAPER_TONES } from '@/constants/theme';
+import { HIGHLIGHT_INKS, PAPER_TONES, paperLabel } from '@/constants/theme';
 import { useVoices } from '@/hooks/use-voices';
 import { capitalize } from '@/lib/format';
 import { FONT_SIZE, LINE_HEIGHTS, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
@@ -20,7 +20,7 @@ export default function ReaderSettingsScreen() {
         <ControlRow title="Paper">
           <Picker selectedValue={prefs.paper} onValueChange={(paper) => setPrefs({ paper })}>
             {PAPER_TONES.map((p) => (
-              <Picker.Item key={p} label={capitalize(p)} value={p} />
+              <Picker.Item key={p} label={paperLabel(p)} value={p} />
             ))}
           </Picker>
         </ControlRow>

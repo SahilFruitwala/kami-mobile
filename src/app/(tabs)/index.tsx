@@ -2,42 +2,69 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useNetworkState } from 'expo-network';
 import { router, useLocalSearchParams } from 'expo-router';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-import { ArticleRow } from '@/components/article-row';
+import { ArticleRow, FAVORITE } from '@/components/article-row';
+import { BOOK_ROW_HEIGHT, BookCover, BookSpine, Cta, Ornament, PullOutSheet, bookSpineWidth, useCoverWidth } from '@/components/gloss/book';
+import { EmptyShelf, ShelfRow, packShelf, type ShelfGroup, type ShelfRowData } from '@/components/gloss/shelf';
+import { TopicCard, TopicHeader, type TopicBucket } from '@/components/gloss/topics';
 import { toastSaved } from '@/components/save-flow';
 import { ArticleRowSkeleton } from '@/components/skeleton';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
-import { useFolders, useItems, usePendingWrites, useTags } from '@/hooks/use-library';
+import { showToast } from '@/components/toast';
+import { Chip, ChipRow, Empty, IconButton, Notice, PageHeader, SearchField, Segmented } from '@/components/ui';
+import { MaxContentWidth, Spacing, Type } from '@/constants/theme';
+import { useAiStatus, useAutoOrganize, useLibraryIndexer } from '@/hooks/use-ai';
+import { useFolders, useItems, useLibraryStats, usePendingWrites, useTags } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
 import { useSyncNow } from '@/lib/auth/session';
 import { findItemIdByUrl, type ItemSummary } from '@/lib/db/items';
+import { domainOf, minutesLabel, topicIcon } from '@/lib/gloss/format';
+import { bookSpineLook, compareTopics, hueOf, topicFamily, topicLabel, topicOf, type TopicId } from '@/lib/gloss/palette';
 import { removeItems, saveLink, setArchived, setFavorited } from '@/lib/library-actions';
 import { findUrl } from '@/lib/links';
-import { usePrefs } from '@/lib/prefs';
+import { usePrefs, type Prefs } from '@/lib/prefs';
 
-type View_ = 'inbox' | 'archive' | 'favorites';
+type Tab = 'inbox' | 'archive';
+type Mode = Prefs['libraryView'];
+type Arrange = Prefs['libraryArrange'];
 
-const FILTERS: { key: View_; label: string }[] = [
-  { key: 'inbox', label: 'Inbox' },
-  { key: 'archive', label: 'Archive' },
-  { key: 'favorites', label: 'Favorites' },
-];
+type ListRow =
+  | { type: 'shelf'; key: string; row: ShelfRowData<ItemSummary>; index: number }
+  | { type: 'item'; key: string; item: ItemSummary }
+  | { type: 'topic'; key: string; bucket: TopicBucket; index: number }
+  | { type: 'covers'; key: string; items: ItemSummary[] };
 
+const PAD = Spacing.three;
+
+/**
+ * Library as a bookshelf (Gloss, web `library-home.tsx`): spines grouped by tag on planks, tag cards,
+ * or the classic list. Tapping a spine takes the book down — its cover and a details page — and
+ * "Read in Kami" opens the reader.
+ */
 export default function LibraryScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ folder?: string; tag?: string }>();
-  const [view, setView] = useState<View_>('inbox');
+  const mode = usePrefs((s) => s.prefs.libraryView);
+  const arrange = usePrefs((s) => s.prefs.libraryArrange);
+  const setPrefs = usePrefs((s) => s.setPrefs);
+  const [tab, setTab] = useState<Tab>('inbox');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [topic, setTopic] = useState<TopicId | 'all'>('all');
+  const [topicPage, setTopicPage] = useState<TopicId | null>(null);
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [refreshing, setRefreshing] = useState(false);
+  const [picked, setPicked] = useState<ItemSummary | null>(null);
   const selecting = selected.size > 0;
 
   // Opened from Folders & tags with a filter.
@@ -45,19 +72,82 @@ export default function LibraryScreen() {
   const incoming = `${params.folder ?? ''}|${params.tag ?? ''}`;
   if (incoming !== '|' && incoming !== applied) {
     setApplied(incoming);
-    setView('inbox');
+    setTab('inbox');
     setFolderId(params.folder ?? null);
     setTag(params.tag ?? null);
+    setFiltersOpen(true);
   }
 
-  const { data: items, error } = useItems({ view, folderId, tag: tag ?? undefined, query });
+  const { data: items, error } = useItems({ view: tab, favorited: favoritesOnly, folderId, tag: tag ?? undefined, query: deferredQuery });
+  const { data: stats } = useLibraryStats();
   const { data: folders } = useFolders();
   const { data: tags } = useTags();
   const { data: pending } = usePendingWrites();
   const network = useNetworkState();
   const offline = network.isConnected === false;
   const syncNow = useSyncNow();
+  const ai = useAiStatus();
+  useLibraryIndexer();
+  useAutoOrganize();
 
+  const { width: screenWidth } = useWindowDimensions();
+  const rowWidth = Math.min(screenWidth, MaxContentWidth) - PAD * 2;
+
+  const topicById = useMemo(() => new Map((items ?? []).map((it) => [it.id, topicOf(it)])), [items]);
+
+  const buckets: TopicBucket[] = useMemo(() => {
+    const by = new Map<TopicId, ItemSummary[]>();
+    for (const it of items ?? []) {
+      const t = topicById.get(it.id)!;
+      const list = by.get(t);
+      if (list) list.push(it);
+      else by.set(t, [it]);
+    }
+    return [...by.keys()].sort(compareTopics).map((t) => ({ topic: t, items: by.get(t)! }));
+  }, [items, topicById]);
+
+  // A chip or tag page for a tag that just emptied (search, archive) falls back to All.
+  if (topic !== 'all' && items && !buckets.some((b) => b.topic === topic)) setTopic('all');
+  if (topicPage && items && !buckets.some((b) => b.topic === topicPage)) setTopicPage(null);
+
+  const shelfRows = useMemo(() => {
+    if (!items?.length) return [];
+    const scoped = topic === 'all' ? items : items.filter((it) => topicById.get(it.id) === topic);
+    let groups: ShelfGroup<ItemSummary>[];
+    if (topic === 'all' && arrange === 'topic') {
+      groups = buckets.map((b) => ({
+        id: b.topic,
+        items: b.items,
+        label: { label: topicLabel(b.topic, b.items[0]?.tags), count: b.items.length, color: topicFamily(b.topic).dark, icon: topicIcon(b.topic) },
+      }));
+    } else {
+      const sorted = [...scoped];
+      if (arrange === 'colour') sorted.sort((a, b) => hueOf(bookSpineLook(a, topicById.get(a.id)!).color) - hueOf(bookSpineLook(b, topicById.get(b.id)!).color));
+      else if (arrange === 'length') sorted.sort((a, b) => b.readingMinutes - a.readingMinutes);
+      groups = [{ id: String(topic), items: sorted }];
+    }
+    return packShelf(groups, rowWidth, (it) => it.id, (it) => bookSpineWidth(it, topicById.get(it.id) ?? 'unsorted'), 30);
+  }, [items, buckets, topic, arrange, topicById, rowWidth]);
+
+  const rows: ListRow[] = useMemo(() => {
+    if (!items) return [];
+    if (mode === 'shelf') return shelfRows.map((row, index) => ({ type: 'shelf', key: `s:${row.key}`, row, index }));
+    if (mode === 'tags') {
+      if (topicPage) {
+        const list = buckets.find((b) => b.topic === topicPage)?.items ?? [];
+        const pairs: ListRow[] = [];
+        for (let i = 0; i < list.length; i += 2) pairs.push({ type: 'covers', key: `c:${list[i]!.id}`, items: list.slice(i, i + 2) });
+        return pairs;
+      }
+      return buckets.map((bucket, index) => ({ type: 'topic', key: `t:${bucket.topic}`, bucket, index }));
+    }
+    return items.map((item) => ({ type: 'item', key: item.id, item }));
+  }, [items, mode, shelfRows, buckets, topicPage]);
+
+  const setMode = (next: Mode) => {
+    setPrefs({ libraryView: next });
+    setSelected(new Set());
+  };
   const toggle = useCallback(
     (id: string) =>
       setSelected((s) => {
@@ -69,7 +159,9 @@ export default function LibraryScreen() {
   );
   const done = () => setSelected(new Set());
   const selectedIds = useMemo(() => [...selected], [selected]);
-  const open = useCallback(
+  const open = (id: string) => router.push({ pathname: '/article/[id]', params: { id } });
+  // List rows: a tap toggles while selecting, else opens the article.
+  const press = useCallback(
     (id: string) => (selecting ? toggle(id) : router.push({ pathname: '/article/[id]', params: { id } })),
     [selecting, toggle],
   );
@@ -98,51 +190,76 @@ export default function LibraryScreen() {
       },
     ]);
 
-  const filtered = !!(query || tag || folderId);
+  const filtered = !!(deferredQuery || tag || folderId || favoritesOnly);
+  const emptyHint =
+    tab === 'archive'
+      ? 'Archive a piece after you finish it. It will wait here.'
+      : deferredQuery
+        ? `Nothing on the shelves matches “${deferredQuery}”.`
+        : filtered
+          ? 'Nothing here with these filters.'
+          : 'Save a blog or X article and it lands on a shelf here. Tap + or share a link to KAMI.';
+  const animateKey = `${tab}|${topic}|${arrange}|${folderId}|${tag}|${favoritesOnly}|${mode}`;
 
-  return (
-    <Screen
-      title={selecting ? `${selected.size} selected` : 'Library'}
-      right={
-        selecting ? (
-          <>
-            <IconButton
-              name={view === 'archive' ? 'arrow-undo-outline' : 'archive-outline'}
-              label={view === 'archive' ? 'Move to inbox' : 'Archive'}
-              onPress={() => {
-                void setArchived(selectedIds, view !== 'archive');
-                done();
-              }}
-            />
-            <IconButton
-              name="heart-outline"
-              label="Favorite"
-              onPress={() => {
-                void setFavorited(selectedIds, true);
-                done();
-              }}
-            />
-            <IconButton name="trash-outline" label="Delete" onPress={remove} />
-            <IconButton name="close" label="Cancel selection" onPress={done} />
-          </>
-        ) : (
-          <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
-        )
-      }>
-      <View style={styles.pad}>
-        <Field placeholder="Search saved articles" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
-      </View>
-      <ChipRow>
-        {FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} selected={view === f.key} onPress={() => setView(f.key)} />
-        ))}
-        {(folders ?? []).map((f) => (
-          <Chip key={f.id} label={f.name} selected={folderId === f.id} onPress={() => setFolderId(folderId === f.id ? null : f.id)} />
-        ))}
-        {(tags ?? []).map((t) => (
-          <Chip key={t.tag} label={`#${t.tag}`} selected={tag?.toLowerCase() === t.tag.toLowerCase()} onPress={() => setTag(tag === t.tag ? null : t.tag)} />
-        ))}
-      </ChipRow>
+  const header = (
+    <View>
+      <PageHeader
+        eyebrow="Personal library"
+        icon="library-outline"
+        title={selecting ? `${selected.size} selected` : 'Your library'}
+        stats={
+          stats && !selecting
+            ? [
+                { value: stats.total, label: stats.total === 1 ? 'essay or paper' : 'essays and papers' },
+                { value: stats.tags, label: stats.tags === 1 ? 'tag' : 'tags' },
+                stats.minutes < 60 ? { value: stats.minutes, label: 'minutes of reading' } : { value: Math.round(stats.minutes / 60), label: 'hours of reading' },
+                { value: stats.inProgress, label: 'in progress' },
+                { value: stats.archived, label: 'read' },
+              ]
+            : undefined
+        }
+        right={
+          selecting ? (
+            <>
+              <IconButton
+                name={tab === 'archive' ? 'arrow-undo-outline' : 'archive-outline'}
+                label={tab === 'archive' ? 'Move to inbox' : 'Archive'}
+                onPress={() => {
+                  void setArchived(selectedIds, tab !== 'archive');
+                  done();
+                }}
+              />
+              <IconButton
+                name="star-outline"
+                label="Favorite"
+                onPress={() => {
+                  void setFavorited(selectedIds, true);
+                  done();
+                }}
+              />
+              <IconButton name="trash-outline" label="Delete" onPress={remove} />
+              <IconButton name="close" label="Cancel selection" onPress={done} />
+            </>
+          ) : (
+            <>
+              {ai.enabled ? <IconButton name="sparkles-outline" label="Ask your library" onPress={() => router.push('/ai/ask')} /> : null}
+              <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
+            </>
+          )
+        }
+      />
+      {ai.enabled && !selecting ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => router.push('/ai/recap')}
+          style={({ pressed }) => [styles.recap, { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.7 : 1 }]}>
+          <Ionicons name="sparkles" size={15} color={theme.accentRed} />
+          <ThemedText type="smallBold" style={styles.flex}>
+            Your week in reading
+          </ThemedText>
+          <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+        </Pressable>
+      ) : null}
       {offline ? (
         <View style={styles.notice}>
           <Notice icon="cloud-offline-outline" text="Offline — your saved articles still open. Changes sync when you're back." />
@@ -153,31 +270,321 @@ export default function LibraryScreen() {
         </View>
       ) : null}
       {selecting ? null : <CopiedLinkBanner />}
+
+      <View style={styles.toolbar}>
+        <Segmented<Mode>
+          label="Library view"
+          stretch
+          value={mode}
+          onChange={setMode}
+          options={[
+            { id: 'shelf', label: 'Shelf', icon: 'layers-outline' },
+            { id: 'tags', label: 'Tags', icon: 'grid-outline' },
+            { id: 'list', label: 'List', icon: 'list-outline' },
+          ]}
+        />
+        <SearchField value={query} onChangeText={setQuery} placeholder="Search titles, authors, notes" />
+        <View style={styles.toolRow}>
+          <Segmented<Tab>
+            size="sm"
+            label="On the shelf or finished"
+            value={tab}
+            onChange={(t) => {
+              setTab(t);
+              setTopicPage(null);
+            }}
+            options={[
+              { id: 'inbox', label: `On the shelf${stats ? ` ${stats.inbox}` : ''}` },
+              { id: 'archive', label: `Finished${stats ? ` ${stats.archived}` : ''}` },
+            ]}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: filtersOpen }}
+            accessibilityLabel="Folders and tags"
+            onPress={() => setFiltersOpen((v) => !v)}
+            style={[
+              styles.ghost,
+              { borderColor: filtersOpen || filtered ? theme.text : theme.border, backgroundColor: filtersOpen ? theme.text : theme.surface },
+            ]}>
+            <Ionicons name="options-outline" size={15} color={filtersOpen ? theme.onAccent : theme.text} />
+            {filtered && !filtersOpen ? <View style={[styles.dot, { backgroundColor: theme.accentRed }]} /> : null}
+          </Pressable>
+        </View>
+      </View>
+
+      {filtersOpen ? (
+        <ChipRow>
+          <Chip label="Favorites" icon="star" selected={favoritesOnly} onPress={() => setFavoritesOnly((v) => !v)} />
+          {(folders ?? []).map((f) => (
+            <Chip key={f.id} label={f.name} icon="folder-outline" selected={folderId === f.id} onPress={() => setFolderId(folderId === f.id ? null : f.id)} />
+          ))}
+          {(tags ?? []).map((t) => (
+            <Chip
+              key={t.tag}
+              label={`#${t.tag}`}
+              count={t.count}
+              selected={tag?.toLowerCase() === t.tag.toLowerCase()}
+              onPress={() => setTag(tag?.toLowerCase() === t.tag.toLowerCase() ? null : t.tag)}
+            />
+          ))}
+          <Chip label="Organise…" icon="create-outline" onPress={() => router.push('/library/organize')} />
+        </ChipRow>
+      ) : null}
+
+      {mode === 'shelf' && buckets.length > 0 ? (
+        <>
+          <ChipRow>
+            <Chip label="All" count={items?.length} selected={topic === 'all'} onPress={() => setTopic('all')} />
+            {buckets.map((b) => (
+              <Chip
+                key={b.topic}
+                label={topicLabel(b.topic, b.items[0]?.tags)}
+                count={b.items.length}
+                icon={topicIcon(b.topic)}
+                color={topicFamily(b.topic)}
+                selected={topic === b.topic}
+                onPress={() => setTopic(topic === b.topic ? 'all' : b.topic)}
+              />
+            ))}
+          </ChipRow>
+          <View style={styles.arrange}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Arrange by
+            </ThemedText>
+            <Segmented<Arrange>
+              size="sm"
+              label="Arrange by"
+              value={arrange}
+              onChange={(a) => setPrefs({ libraryArrange: a })}
+              options={[
+                { id: 'topic', label: 'Tag' },
+                { id: 'colour', label: 'Colour' },
+                { id: 'recent', label: 'Recent' },
+                { id: 'length', label: 'Length' },
+              ]}
+            />
+          </View>
+        </>
+      ) : null}
+
+      {mode === 'tags' && topicPage ? (
+        <View style={styles.pad}>
+          <TopicHeader topic={topicPage} items={buckets.find((b) => b.topic === topicPage)?.items ?? []} onBack={() => setTopicPage(null)} />
+        </View>
+      ) : null}
+      <View style={{ height: Spacing.three }} />
+    </View>
+  );
+
+  const empty =
+    items === undefined ? (
+      error ? (
+        <Empty icon="alert-circle-outline" title="Could not load your library" hint={error.message} />
+      ) : (
+        <ArticleRowSkeleton />
+      )
+    ) : mode === 'list' ? (
+      <Empty icon="library-outline" title={tab === 'archive' ? 'Nothing archived' : filtered ? 'No matches' : 'Your inbox is empty'} hint={emptyHint} />
+    ) : (
+      <EmptyShelf title={filtered ? 'Nothing on this shelf' : 'An empty shelf'} hint={emptyHint} />
+    );
+
+  const coverWidth = (rowWidth - Spacing.three) / 2;
+
+  return (
+    <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: theme.background }]}>
       <FlatList
-        data={items ?? []}
-        keyExtractor={(a) => a.id}
+        key={mode}
+        data={rows}
+        keyExtractor={(r) => r.key}
+        extraData={animateKey}
+        style={styles.flex}
+        contentContainerStyle={[styles.content, rows.length ? null : styles.grow]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={items?.length ? undefined : styles.grow}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
-        ListEmptyComponent={
-          items === undefined ? (
-            error ? (
-              <Empty icon="alert-circle-outline" title="Could not load your library" hint={error.message} />
-            ) : (
-              <ArticleRowSkeleton />
-            )
-          ) : (
-            <Empty
-              icon="library-outline"
-              title={filtered ? 'No matches' : view === 'inbox' ? 'Nothing here yet' : view === 'archive' ? 'Nothing archived' : 'No favorites yet'}
-              hint={filtered ? 'Try a different search or filter.' : 'Tap + or share a link to KAMI. Everything you save is readable offline.'}
-            />
-          )
+        keyboardDismissMode="on-drag"
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        ListFooterComponent={
+          mode === 'shelf' && rows.length ? (
+            <ThemedText type="caption" themeColor="textSecondary" style={styles.hint}>
+              Tap a spine to take it down.
+            </ThemedText>
+          ) : null
         }
-        renderItem={({ item }) => <Row item={item} selecting={selecting} selected={selected.has(item.id)} onOpen={open} onToggle={toggle} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
+        renderItem={({ item: row }) => {
+          if (row.type === 'shelf') {
+            return (
+              <View style={styles.pad}>
+                <ShelfRow
+                  key={animateKey}
+                  row={row.row}
+                  index={row.index}
+                  height={BOOK_ROW_HEIGHT}
+                  animate={row.index < 4}
+                  label={(it) => `${it.title}${it.author ? ` by ${it.author}` : ''}, ${minutesLabel(it.readingMinutes)}`}
+                  renderSpine={(it) => <BookSpine item={it} topic={topicById.get(it.id) ?? 'unsorted'} />}
+                  onPick={setPicked}
+                />
+              </View>
+            );
+          }
+          if (row.type === 'topic') {
+            return (
+              <View style={[styles.pad, styles.cardGap]}>
+                <TopicCard bucket={row.bucket} index={row.index} onOpen={() => setTopicPage(row.bucket.topic)} />
+              </View>
+            );
+          }
+          if (row.type === 'covers') {
+            return (
+              <View style={[styles.pad, styles.coverRow]}>
+                {row.items.map((it) => (
+                  <Pressable
+                    key={it.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${it.title}${it.author ? ` by ${it.author}` : ''}`}
+                    onPress={() => setPicked(it)}
+                    style={({ pressed }) => [{ width: coverWidth, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
+                    <BookCover item={it} topic={topicById.get(it.id) ?? 'unsorted'} width={coverWidth} />
+                    <View style={styles.coverMeta}>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {minutesLabel(it.readingMinutes)}
+                        {it.archived ? ' · Read' : ''}
+                      </ThemedText>
+                      {it.favorited ? <Ionicons name="star" size={12} color={FAVORITE} accessibilityLabel="Favorite" /> : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            );
+          }
+          return <Row item={row.item} selecting={selecting} selected={selected.has(row.item.id)} onOpen={press} onToggle={toggle} />;
+        }}
       />
-    </Screen>
+      {picked ? (
+        <BookSheet
+          item={(items ?? []).find((it) => it.id === picked.id) ?? picked}
+          topic={topicById.get(picked.id) ?? topicOf(picked)}
+          onClose={() => setPicked(null)}
+          onRead={(id) => {
+            setPicked(null);
+            open(id);
+          }}
+        />
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+/** The taken-down book: cover, then a page with its tag, title, summary, progress and actions. */
+function BookSheet({ item, topic, onClose, onRead }: { item: ItemSummary; topic: TopicId; onClose: () => void; onRead: (id: string) => void }) {
+  const theme = useTheme();
+  const fam = topicFamily(topic);
+  const coverWidth = useCoverWidth();
+  const [loading, setLoading] = useState(false);
+  const year = new Date(item.published ?? item.savedAt).getFullYear();
+  const url = item.canonicalUrl || item.url;
+  const domain = domainOf(url);
+  const extraTags = item.tags.filter((t) => t.toLowerCase() !== topic).slice(0, 3);
+  const hl = item.highlights.length;
+  const progress = item.archived ? 'Finished' : hl > 0 ? `In progress · ${hl} highlight${hl === 1 ? '' : 's'}` : 'Not started';
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  return (
+    <PullOutSheet visible onClose={onClose} cover={<BookCover item={item} topic={topic} width={coverWidth} />}>
+      {[
+        <View key="chips" style={styles.sheetChips}>
+          <View style={[styles.tagPill, { backgroundColor: fam.tint }]}>
+            <Ionicons name={topicIcon(topic)} size={12} color={fam.dark} />
+            <Text style={[styles.tagPillText, { color: fam.dark }]}>{topicLabel(topic, item.tags)}</Text>
+          </View>
+          <ThemedText type="small" themeColor="textSecondary">
+            {Number.isFinite(year) ? `${year} · ` : ''}
+            {minutesLabel(item.readingMinutes)}
+          </ThemedText>
+        </View>,
+        <View key="title">
+          <ThemedText type="title" style={styles.sheetTitle}>
+            {item.title}
+          </ThemedText>
+          {item.author || item.siteName ? (
+            <ThemedText type="serif" themeColor="textSoft" style={styles.sheetAuthor}>
+              {item.author || item.siteName}
+            </ThemedText>
+          ) : null}
+        </View>,
+        <Ornament key="orn" color={fam.mid} />,
+        item.excerpt ? (
+          <ThemedText key="sum" type="serif" themeColor="textSoft" numberOfLines={5} style={styles.excerpt}>
+            {item.excerpt}
+          </ThemedText>
+        ) : null,
+        extraTags.length ? (
+          <View key="tags" style={styles.extraTags}>
+            {extraTags.map((t) => (
+              <View key={t} style={[styles.extraTag, { borderColor: theme.border }]}>
+                <ThemedText type="caption" themeColor="textSoft">
+                  {t}
+                </ThemedText>
+              </View>
+            ))}
+          </View>
+        ) : null,
+        <View key="progress" style={[styles.progressLine, { borderTopColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {progress}
+          </ThemedText>
+        </View>,
+        <Cta
+          key="cta"
+          label="Read in Kami"
+          loadingLabel="Bringing it in…"
+          loading={loading}
+          onPress={() => {
+            setLoading(true);
+            timer.current = setTimeout(() => onRead(item.id), 320);
+          }}
+        />,
+        <View key="foot" style={styles.sheetFoot}>
+          <View style={styles.footLeft}>
+            {domain ? (
+              <Pressable accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(url)} hitSlop={6} style={styles.flexShrink}>
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                  {domain} ↗
+                </ThemedText>
+              </Pressable>
+            ) : null}
+            <IconButton
+              name={item.favorited ? 'star' : 'star-outline'}
+              color={item.favorited ? FAVORITE : theme.textSecondary}
+              label={item.favorited ? 'Remove from favorites' : 'Add to favorites'}
+              onPress={() => void setFavorited([item.id], !item.favorited)}
+            />
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => {
+                void setArchived([item.id], !item.archived);
+                showToast(item.archived ? 'Back on the shelf' : 'Marked as finished');
+                onClose();
+              }}>
+              <ThemedText type="small" themeColor="textSecondary">
+                {item.archived ? 'Unarchive' : 'Archive'}
+              </ThemedText>
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={6}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Put it back
+            </ThemedText>
+          </Pressable>
+        </View>,
+      ].filter(Boolean)}
+    </PullOutSheet>
   );
 }
 
@@ -201,9 +608,9 @@ const Row = memo(function Row({ item, selecting, selected, onOpen, onToggle }: R
       enabled={!selecting}
       onSwipeStart={() => (swiped.current = Date.now())}
       left={{
-        icon: item.favorited ? 'heart-dislike-outline' : 'heart',
+        icon: item.favorited ? 'star-outline' : 'star',
         label: item.favorited ? 'Unfavorite' : 'Favorite',
-        color: theme.accent,
+        color: FAVORITE,
         onAction: () => void setFavorited([item.id], !item.favorited),
       }}
       right={{
@@ -278,23 +685,16 @@ function CopiedLinkBanner() {
     toastSaved(res, { opened: true });
   };
 
-  let host = '';
-  if (typeof link === 'string') {
-    try {
-      host = new URL(link).hostname.replace(/^www\./, '');
-    } catch {
-      // keep it generic
-    }
-  }
+  const host = typeof link === 'string' ? domainOf(link) : '';
 
   return (
-    <View style={[styles.banner, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-      <Ionicons name="link-outline" size={18} color={theme.accent} />
+    <View style={[styles.banner, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <Ionicons name="link-outline" size={18} color={theme.text} />
       <ThemedText type="small" style={styles.flex} numberOfLines={1}>
         Save the link you copied{host ? ` from ${host}` : ''}?
       </ThemedText>
-      <Pressable accessibilityRole="button" onPress={save} disabled={saving} hitSlop={8}>
-        <ThemedText type="smallBold" style={{ color: theme.accent }}>
+      <Pressable accessibilityRole="button" onPress={save} disabled={saving} hitSlop={8} style={[styles.bannerSave, { backgroundColor: theme.accent }]}>
+        <ThemedText type="smallBold" style={{ color: theme.onAccent }}>
           {saving ? 'Saving…' : 'Save'}
         </ThemedText>
       </Pressable>
@@ -305,19 +705,43 @@ function CopiedLinkBanner() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  flexShrink: { flexShrink: 1 },
   grow: { flexGrow: 1 },
-  pad: { paddingHorizontal: Spacing.three },
-  notice: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.one },
+  content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingBottom: Spacing.five },
+  pad: { paddingHorizontal: PAD },
+  notice: { paddingHorizontal: PAD, paddingBottom: Spacing.one },
+  recap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginHorizontal: PAD, marginBottom: Spacing.two, paddingHorizontal: Spacing.three, height: 44, borderRadius: 999, borderWidth: 1 },
+  toolbar: { paddingHorizontal: PAD, paddingTop: Spacing.three, gap: Spacing.three },
+  toolRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  ghost: { width: 40, height: 34, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', top: 6, right: 9, width: 6, height: 6, borderRadius: 3 },
+  arrange: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: PAD, flexWrap: 'wrap' },
+  hint: { textAlign: 'center', marginTop: Spacing.four },
+  cardGap: { marginBottom: Spacing.three },
+  coverRow: { flexDirection: 'row', gap: Spacing.three, marginBottom: Spacing.four },
+  coverMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  sheetChips: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: Spacing.two },
+  tagPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 24, paddingHorizontal: 10, borderRadius: 999 },
+  tagPillText: { fontFamily: Type.sansMedium, fontSize: 13 },
+  sheetTitle: { fontSize: 28, lineHeight: 32 },
+  sheetAuthor: { marginTop: 6, fontFamily: Type.displayItalic },
+  excerpt: { fontFamily: Type.display, fontSize: 16, lineHeight: 24 },
+  extraTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  extraTag: { height: 24, paddingHorizontal: 10, borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
+  progressLine: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
+  sheetFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  footLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexShrink: 1 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    marginHorizontal: Spacing.three,
-    marginBottom: Spacing.two,
+    marginHorizontal: PAD,
+    marginTop: Spacing.two,
     paddingLeft: Spacing.three,
     paddingRight: Spacing.one,
     paddingVertical: Spacing.one,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    borderWidth: 1,
   },
+  bannerSave: { height: 30, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center' },
 });

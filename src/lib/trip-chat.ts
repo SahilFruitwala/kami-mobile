@@ -2,7 +2,7 @@ import { http, NetworkError } from '@/lib/api/client';
 import { tripsApi, type UIMessage } from '@/lib/api/trips';
 
 /**
- * Minimal client for the trip agent's AI SDK "UI message stream" (server-sent events of
+ * Minimal client for the AI SDK "UI message stream" (trip agent, article chat, Ask your library; server-sent events of
  * `UIMessageChunk`s), so mobile needs neither `ai` nor `@ai-sdk/react`. Only the parts the chat
  * shows are assembled: text, and tool calls with their input / output / error.
  */
@@ -38,7 +38,10 @@ export function applyChunk(message: UIMessage, chunk: Chunk): UIMessage {
 
   switch (chunk.type) {
     case 'start':
-      return typeof chunk.messageId === 'string' ? { ...message, id: chunk.messageId } : message;
+      return withMetadata(typeof chunk.messageId === 'string' ? { ...message, id: chunk.messageId } : message, chunk);
+    case 'finish':
+    case 'message-metadata':
+      return withMetadata(message, chunk);
     case 'text-start':
       parts.push({ type: 'text', text: '', textId: chunk.id });
       break;
@@ -68,11 +71,18 @@ export function applyChunk(message: UIMessage, chunk: Chunk): UIMessage {
       setTool(chunk.toolCallId, { state: 'output-error', errorText: String(chunk.errorText ?? '') });
       break;
     case 'error':
-      throw new Error(String(chunk.errorText ?? 'The trip agent hit an error. Try again.'));
+      throw new Error(String(chunk.errorText ?? 'The assistant hit an error. Try again.'));
     default:
       return message;
   }
   return { ...message, parts };
+}
+
+function withMetadata(message: UIMessage, chunk: Chunk): UIMessage {
+  const meta = chunk.messageMetadata;
+  if (!meta || typeof meta !== 'object') return message;
+  const prev = message.metadata && typeof message.metadata === 'object' ? message.metadata : {};
+  return { ...message, metadata: { ...prev, ...meta } };
 }
 
 const IDLE_TIMEOUT_MS = 90_000;
@@ -81,13 +91,15 @@ const IDLE_TIMEOUT_MS = 90_000;
  * Send one message and stream the agent's reply. `onUpdate` receives the growing assistant
  * message. Resolves with the final message; rejects with ApiError / NetworkError / Error.
  */
-export async function streamTripChat(
-  tripId: string,
-  text: string,
-  model: string | null,
-  onUpdate: (message: UIMessage) => void,
-  signal: AbortSignal,
-): Promise<UIMessage> {
+export function streamTripChat(tripId: string, text: string, model: string | null, onUpdate: (message: UIMessage) => void, signal: AbortSignal): Promise<UIMessage> {
+  return streamUiMessage(tripsApi.chatUrl(tripId), { message: { parts: [{ type: 'text', text }] }, ...(model ? { model } : {}) }, onUpdate, signal);
+}
+
+/**
+ * POST `body` to an AI SDK UI-message-stream endpoint and assemble the assistant's reply as it
+ * streams (trip agent, article chat, Ask your library).
+ */
+export async function streamUiMessage(path: string, body: unknown, onUpdate: (message: UIMessage) => void, signal: AbortSignal): Promise<UIMessage> {
   const abort = new AbortController();
   const onAbort = () => abort.abort();
   signal.addEventListener('abort', onAbort);
@@ -100,11 +112,7 @@ export async function streamTripChat(
   let message: UIMessage = { id: `local-${Date.now()}`, role: 'assistant', parts: [] };
   try {
     touch();
-    const res = await http.stream(
-      tripsApi.chatUrl(tripId),
-      { message: { parts: [{ type: 'text', text }] }, ...(model ? { model } : {}) },
-      abort.signal,
-    );
+    const res = await http.stream(path, body, abort.signal);
     if (!res.body) throw new Error('This device could not read the reply stream.');
 
     const reader = res.body.getReader();
@@ -116,7 +124,7 @@ export async function streamTripChat(
         chunk = await reader.read();
       } catch {
         if (signal.aborted) return message;
-        throw new NetworkError('The connection dropped before the agent finished.');
+        throw new NetworkError('The connection dropped before the reply finished.');
       }
       if (chunk.done) break;
       touch();

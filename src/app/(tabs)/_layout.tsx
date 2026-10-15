@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 
 import { NamePrompt } from '@/components/name-prompt';
+import { Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type Name = keyof typeof Ionicons.glyphMap;
@@ -18,8 +19,9 @@ export default function TabsLayout() {
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: theme.accent,
+          tabBarActiveTintColor: theme.text,
           tabBarInactiveTintColor: theme.textSecondary,
+          tabBarLabelStyle: { fontFamily: Type.sansMedium },
           tabBarStyle: { backgroundColor: theme.background, borderTopColor: theme.border },
         }}>
         <Tabs.Screen name="index" options={{ title: 'Library', tabBarIcon: icon('library-outline') }} />

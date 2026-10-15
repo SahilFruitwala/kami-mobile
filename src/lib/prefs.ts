@@ -42,6 +42,14 @@ export type Prefs = {
   ink: HighlightColorId;
   /** The welcome pages have been seen on this device. */
   onboarded: boolean;
+  /** Library: bookshelf, tag cards or a plain list (web `kami-library-view`). */
+  libraryView: 'shelf' | 'tags' | 'list';
+  /** Library shelf order (web `kami-library-arrange`). */
+  libraryArrange: 'topic' | 'colour' | 'recent' | 'length';
+  /** Shelves tab: spines on a shelf or a plain list. */
+  shelvesView: 'shelf' | 'list';
+  /** Let AI tag and file untouched articles when the library opens (web default: on). */
+  autoOrganize: boolean;
   /** Model last picked for the trip agent; null = the server's default. */
   tripModel: string | null;
 };
@@ -68,6 +76,10 @@ const defaults: Prefs = {
   offlineImages: true,
   ink: 'vermilion',
   onboarded: false,
+  libraryView: 'shelf',
+  libraryArrange: 'topic',
+  shelvesView: 'shelf',
+  autoOrganize: true,
   tripModel: null,
 };
 

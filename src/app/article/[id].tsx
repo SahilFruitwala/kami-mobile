@@ -15,11 +15,14 @@ import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
 import { Button, Empty, IconButton, ProgressBar } from '@/components/ui';
 import { HighlightColors, Papers, Spacing, paperTheme, type HighlightColor } from '@/constants/theme';
+import { useAiStatus } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
 import { ThemeOverride } from '@/hooks/use-theme';
+import { aiApi } from '@/lib/api/ai';
 import { API_URL } from '@/lib/api/client';
-import type { Highlight } from '@/lib/api/types';
+import { describeError } from '@/lib/api/errors';
+import { HIGHLIGHT_NOTE_MAX, type Highlight } from '@/lib/api/types';
 import { setProgress, type LocalItem } from '@/lib/db/items';
 import { addHighlight, removeHighlight, removeItems, restoreHighlight, setArchived, setFavorited, updateHighlight } from '@/lib/library-actions';
 import { READER_FONTS, usePrefs } from '@/lib/prefs';
@@ -48,7 +51,7 @@ export default function ReaderScreen() {
   if (item === undefined || savedProgress === undefined) {
     return (
       <SafeAreaView style={[styles.flex, { backgroundColor: paper.bg }]}>
-        <Empty icon="hourglass-outline" title="Opening…" />
+        <Empty icon="book-outline" title="Bringing it in…" />
       </SafeAreaView>
     );
   }
@@ -135,6 +138,34 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const copy = async () => {
     await Clipboard.setStringAsync(current?.text ?? quote ?? '');
     closePanel();
+  };
+
+  /* ---------- AI ---------- */
+
+  const ai = useAiStatus();
+  const [drafting, setDrafting] = useState(false);
+
+  // Question the selected passage in the article chat (web: select → Ask).
+  const askAbout = () => {
+    const passage = (current?.text ?? quote ?? '').trim().slice(0, 600);
+    closePanel();
+    router.push({ pathname: '/ai/article/[id]', params: { id: item.id, ask: `About this passage: “${passage}”\n\n` } });
+  };
+
+  // A first draft of a margin note for the passage, to edit before saving.
+  const draftNote = async () => {
+    const passage = (current?.text ?? quote ?? '').slice(0, 1500);
+    if (!passage) return;
+    setDrafting(true);
+    try {
+      const res = await aiApi.draftNote(item.id, passage);
+      setNote(res.note.slice(0, HIGHLIGHT_NOTE_MAX));
+      setNoteOpen(true);
+    } catch (e) {
+      Alert.alert('Could not draft a note', describeError(e));
+    } finally {
+      setDrafting(false);
+    }
   };
 
   /* ---------- article actions ---------- */
@@ -245,6 +276,9 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
                 label={item.archived ? 'Move to inbox' : 'Archive'}
                 onPress={() => void setArchived([item.id], !item.archived)}
               />
+              {ai.enabled ? (
+                <IconButton name="sparkles-outline" label="Gist and Ask" onPress={() => router.push({ pathname: '/ai/article/[id]', params: { id: item.id } })} />
+              ) : null}
               <IconButton name="text-outline" label="Typography" onPress={() => setTypeSheet(true)} />
               <IconButton name="ellipsis-horizontal" label="Details" onPress={() => setDetails(true)} />
             </View>
@@ -303,6 +337,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               onRemove={remove}
               onClose={closePanel}
               onLayout={(e) => setPanelH(e.nativeEvent.layout.height)}
+              ai={ai.enabled ? { onAsk: askAbout, onDraftNote: () => void draftNote(), drafting } : undefined}
             />
           ) : null}
         </KeyboardAvoidingView>

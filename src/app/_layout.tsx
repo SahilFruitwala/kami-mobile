@@ -1,5 +1,18 @@
 import '@/global.css';
 
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  useFonts as useInterFonts,
+} from '@expo-google-fonts/inter';
+import {
+  Newsreader_400Regular,
+  Newsreader_400Regular_Italic,
+  Newsreader_500Medium,
+  useFonts as useNewsreaderFonts,
+} from '@expo-google-fonts/newsreader';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -9,7 +22,7 @@ import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Toaster } from '@/components/toast';
-import { Colors } from '@/constants/theme';
+import { Colors, Type } from '@/constants/theme';
 import { AuthProvider, authEnabled } from '@/lib/auth/provider';
 import { AuthEffects, useAuthState } from '@/lib/auth/session';
 import { seedDevData } from '@/lib/dev-seed';
@@ -22,7 +35,12 @@ import { startOutboxTriggers } from '@/lib/sync/outbox-runner';
 void SplashScreen.preventAutoHideAsync();
 
 /** Pushed screens with a native header (the tabs and reader draw their own). */
-const pushed = { headerShown: true, headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' } as const;
+const pushed = {
+  headerShown: true,
+  headerShadowVisible: false,
+  headerBackButtonDisplayMode: 'minimal',
+  headerTitleStyle: { fontFamily: Type.display, fontSize: 20 },
+} as const;
 
 export default function RootLayout() {
   useEffect(() => {
@@ -39,6 +57,13 @@ export default function RootLayout() {
         value={{
           ...base,
           colors: { ...base.colors, background: c.background, card: c.background, text: c.text, border: c.border, primary: c.accent },
+          fonts: {
+            ...base.fonts,
+            regular: { fontFamily: Type.sans, fontWeight: '400' },
+            medium: { fontFamily: Type.sansMedium, fontWeight: '400' },
+            bold: { fontFamily: Type.sansSemiBold, fontWeight: '400' },
+            heavy: { fontFamily: Type.sansBold, fontWeight: '400' },
+          },
         }}>
         <StatusBar style="auto" />
         <AuthProvider>
@@ -57,11 +82,15 @@ export default function RootLayout() {
 function RootNavigator() {
   const { ready, signedIn } = useAuthState();
   const onboarded = usePrefs((s) => s.prefs.onboarded);
+  // The Gloss faces ship with the app; a load error falls back to system fonts rather than blocking.
+  const [newsreader, newsreaderError] = useNewsreaderFonts({ Newsreader_400Regular, Newsreader_400Regular_Italic, Newsreader_500Medium });
+  const [inter, interError] = useInterFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const fontsReady = (newsreader || !!newsreaderError) && (inter || !!interError);
 
   // The splash covers the screens until the session is known (Expo Router's documented pattern).
   useEffect(() => {
-    if (ready) void SplashScreen.hideAsync();
-  }, [ready]);
+    if (ready && fontsReady) void SplashScreen.hideAsync();
+  }, [ready, fontsReady]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -91,6 +120,11 @@ function RootNavigator() {
         <Stack.Screen name="extracts/[id]" options={{ ...pushed, title: 'Extract' }} />
         <Stack.Screen name="library/organize" options={{ ...pushed, title: 'Folders & tags' }} />
         <Stack.Screen name="feeds/manage" options={{ ...pushed, title: 'Manage feeds' }} />
+        <Stack.Screen name="ai/article/[id]" options={{ ...pushed, title: 'Gist' }} />
+        <Stack.Screen name="ai/ask" options={{ ...pushed, title: 'Ask your library' }} />
+        <Stack.Screen name="ai/recap" options={{ ...pushed, title: 'Your week in reading' }} />
+        <Stack.Screen name="ai/vault" options={{ ...pushed, title: 'Patterns' }} />
+        <Stack.Screen name="ai/digest" options={{ ...pushed, title: 'Digest' }} />
         <Stack.Screen name="save" options={{ presentation: 'modal' }} />
         <Stack.Screen name="share" options={{ presentation: 'modal' }} />
       </Stack.Protected>

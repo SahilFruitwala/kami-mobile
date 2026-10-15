@@ -7,7 +7,7 @@ import { ExtractForm } from '@/components/extract-form';
 import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, IconButton, Notice, Sheet } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing, Type } from '@/constants/theme';
 import { useExtractsOverview } from '@/hooks/use-extracts';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
@@ -119,6 +119,6 @@ const styles = StyleSheet.create({
   card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: Spacing.three, gap: Spacing.one },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 },
-  badgeText: { fontWeight: '700' },
+  badgeText: { fontFamily: Type.sansSemiBold },
   cta: { alignSelf: 'center', marginBottom: Spacing.six },
 });

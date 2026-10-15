@@ -28,6 +28,8 @@ type Props = {
   onRemove: () => void;
   onClose: () => void;
   onLayout: (e: LayoutChangeEvent) => void;
+  /** AI passage actions, shown only when AI is on: ask about the passage, or draft a note for it. */
+  ai?: { onAsk: () => void; onDraftNote: () => void; drafting: boolean };
 };
 
 /** Native panel under the page: pick an ink, add a note, copy or remove. Colours follow the paper (ThemeOverride). */
@@ -70,6 +72,12 @@ export function HighlightPanel(p: Props) {
       <View style={styles.tools}>
         <IconButton name={p.noteOpen ? 'create' : 'create-outline'} label="Note" onPress={p.onToggleNote} />
         <IconButton name="copy-outline" label="Copy" onPress={p.onCopy} />
+        {p.ai ? (
+          <>
+            <IconButton name="chatbubble-ellipses-outline" label="Ask about this passage" onPress={p.ai.onAsk} />
+            <IconButton name={p.ai.drafting ? 'hourglass-outline' : 'sparkles-outline'} label="Draft a note with AI" onPress={p.ai.onDraftNote} />
+          </>
+        ) : null}
         {p.editing ? <IconButton name="trash-outline" label="Remove highlight" color={theme.danger} onPress={p.onRemove} /> : null}
       </View>
       {p.noteOpen ? (

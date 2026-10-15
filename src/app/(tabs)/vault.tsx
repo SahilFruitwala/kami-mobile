@@ -5,6 +5,7 @@ import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-nativ
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Screen, Sheet } from '@/components/ui';
 import { HIGHLIGHT_INKS, HighlightSwatches, Spacing, type HighlightColor } from '@/constants/theme';
+import { useAiStatus } from '@/hooks/use-ai';
 import { useTheme } from '@/hooks/use-theme';
 import { useAllHighlights } from '@/hooks/use-library';
 import type { VaultHighlight } from '@/lib/db/items';
@@ -15,6 +16,7 @@ import { removeHighlight, updateHighlight } from '@/lib/library-actions';
 export default function VaultScreen() {
   const theme = useTheme();
   const { data, error } = useAllHighlights();
+  const ai = useAiStatus();
   const [ink, setInk] = useState<HighlightColor | null>(null);
   const [query, setQuery] = useState('');
   const [edit, setEdit] = useState<VaultHighlight | null>(null);
@@ -31,7 +33,20 @@ export default function VaultScreen() {
     });
 
   return (
-    <Screen title="Vault" right={shown.length ? <IconButton name="share-outline" label="Export highlights" onPress={exportAll} /> : null}>
+    <Screen title="Your vault" eyebrow="Highlight vault" icon="bookmark-outline" right={
+        shown.length ? (
+          <>
+            {ai.enabled ? (
+              <IconButton
+                name="sparkles-outline"
+                label="Themes and flashcards"
+                onPress={() => router.push({ pathname: '/ai/vault', params: { ...(ink ? { ink } : {}), ...(q ? { q } : {}) } })}
+              />
+            ) : null}
+            <IconButton name="share-outline" label="Export highlights" onPress={exportAll} />
+          </>
+        ) : null
+      }>
       <View style={{ paddingHorizontal: Spacing.three }}>
         <Field placeholder="Search highlights" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
       </View>
