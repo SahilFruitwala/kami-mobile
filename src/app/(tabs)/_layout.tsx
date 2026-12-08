@@ -23,7 +23,6 @@ export default function TabsLayout() {
           tabBarStyle: { backgroundColor: theme.background, borderTopColor: theme.border },
         }}>
         <Tabs.Screen name="index" options={{ title: 'Library', tabBarIcon: icon('library-outline') }} />
-        <Tabs.Screen name="feeds" options={{ title: 'Feeds', tabBarIcon: icon('newspaper-outline') }} />
         <Tabs.Screen name="shelves" options={{ title: 'Shelves', tabBarIcon: icon('albums-outline') }} />
         <Tabs.Screen name="vault" options={{ title: 'Vault', tabBarIcon: icon('bookmarks-outline') }} />
         <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle-outline') }} />

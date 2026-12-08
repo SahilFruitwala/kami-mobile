@@ -1,5 +1,7 @@
 # KAMI Mobile — Specification
 
+> **Superseded in scope (2026-12-08):** Feeds, Extracts and Trips below no longer exist on the web and were removed from mobile. Compass, Gist, Tidy and narration are specified in [`PARITY.md`](./PARITY.md).
+
 > Audience: Claude Code (and humans) implementing the KAMI mobile app.
 > Companion: [`DESIGN.md`](./DESIGN.md) — visual language, IA, component inventory, reader architecture.
 > Normative words: **MUST**, **SHOULD**, **MAY** are used in the RFC 2119 sense.

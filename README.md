@@ -15,11 +15,12 @@ pnpm lint && pnpm typecheck && pnpm test
 - **Reader:** the article is rendered in an Expo DOM component (`src/components/reader/reader-body.tsx`) so highlighting uses the platform's text selection — long-press a word, drag the handles, pick an ink. Highlights are quotes anchored like the web (`src/lib/reader-html.ts`).
 - **Capture:** share sheet (expo-sharing share extension / Android intent → `src/app/share.tsx`), `kamimobile://save?url=…`, single or bulk paste (≤50 links). Saves confirm with a toast and Undo.
 - **Offline:** article images are kept in an on-device store when an article is saved or opened (`src/lib/reader-images.ts`); link-only saves are fetched again when the connection returns.
-- **Feeds, Shelves, Trips, Extracts** use the KAMI API with React Query. Trips includes the streaming agent chat (`src/lib/trip-chat.ts`). Rate limits and features without a server key get clear messages (`src/lib/api/errors.ts`).
+- **Shelves** use the KAMI API with React Query. Rate limits and features without a server key get clear messages (`src/lib/api/errors.ts`).
+- **Feeds, Extracts and Trips were removed** to match the web app (which dropped them in 2.0.0 / 2.2). Compass, Gist, Tidy and server narration are the web features still to come — see `docs/PARITY.md`.
 - **Tests:** Jest with `jest-expo` (`src/lib/__tests__/`); CI runs typecheck, lint, tests and `expo-doctor`.
 
-The share extension and Clerk need a development build (`eas build --profile development`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env`; the API also needs the backend change in `docs/SPEC.md` §4 before it accepts bearer tokens.
+The share extension and Clerk need a development build (`eas build --profile development`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env`; the web repo already accepts bearer tokens (`src/start.ts`).
 
 `expo start --web` works for quick previews (single-page output); web is not a release target.
 
-See `docs/ROADMAP.md` for what is left.
+See `docs/PARITY.md` for the web-parity plan and `docs/ROADMAP.md` for what is left.

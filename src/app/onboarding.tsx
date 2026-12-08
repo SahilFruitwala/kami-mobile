@@ -33,8 +33,8 @@ const PAGES: Page[] = [
   {
     key: 'more',
     icon: 'albums-outline',
-    title: 'Feeds, shelves and trips',
-    body: 'Follow blogs and newsletters, track films, series and books, and plan trips — the same KAMI as on the web.',
+    title: 'Shelves and your library, everywhere',
+    body: 'Track films, series and books next to what you read — the same KAMI account as on the web.',
   },
 ];
 

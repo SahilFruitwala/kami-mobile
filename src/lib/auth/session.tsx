@@ -44,7 +44,7 @@ function ClerkEffects() {
   useEffect(() => {
     if (isLoaded && !isSignedIn && !wiped.current) {
       wiped.current = true;
-      // Cached server data (feeds, shelves…) belongs to the previous account too.
+      // Cached server data (shelves…) belongs to the previous account too.
       queryClient.clear();
       void resetLocalData();
     }
