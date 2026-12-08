@@ -1,4 +1,5 @@
 import { http, orNull, seg } from './client';
+import type { LinkOutcome } from './reading-links';
 import type { EpisodeRow, ItemStatus, ShelfCard, ShelfDetail, ShelfDuplicate, ShelfTab, ShelfType, ShowSeasons } from './types';
 
 export type NewShelfItem = {
@@ -8,6 +9,15 @@ export type NewShelfItem = {
   imageUrl?: string;
   metadata?: Record<string, string>;
   status?: 'to_try' | 'done';
+};
+
+/** `PATCH /api/shelves/book/:id` — mirrors web `bookEditBody`. */
+export type BookEdit = {
+  title: string;
+  author: string | null;
+  publishYear: number | null;
+  overview: string | null;
+  pageCount: number | null;
 };
 
 export type BookProgress = { mode: 'pages'; currentPage: number; pageCount: number } | { mode: 'percent'; percent: number };
@@ -27,12 +37,16 @@ export const shelvesApi = {
   duplicates: (type: ShelfType, title: string, tmdbId?: string) =>
     http.get<ShelfDuplicate[]>(`${shelf(type)}/duplicates`, { title, tmdbId }),
   setStatus: (type: ShelfType, id: string, status: ItemStatus) =>
-    http.patch<{ id: string; type: ShelfType; status: ItemStatus }>(item(type, id), { status }),
+    http.patch<{ id: string; type: ShelfType; status: ItemStatus; links?: LinkOutcome }>(item(type, id), { status }),
   remove: (type: ShelfType, id: string) => http.delete<{ deleted: boolean }>(item(type, id)),
 
   books: {
+    /** Edit a book's record: title, author, year, synopsis, page count. */
+    update: (id: string, fields: BookEdit) => http.patch<{ id: string; type: ShelfType }>(item('book', id), fields),
+    /** Fill a missing synopsis from Open Library (saved, so it is looked up once). */
+    fillOverview: (id: string) => http.post<{ overview: string | null }>(`${book(id)}/overview`),
     setProgress: (id: string, progress: BookProgress) =>
-      http.put<{ status: ItemStatus; percent: number }>(`${book(id)}/progress`, progress),
+      http.put<{ status: ItemStatus; percent: number; links: LinkOutcome }>(`${book(id)}/progress`, progress),
     fillPageCount: (id: string) => http.post<{ pageCount: number | null }>(`${book(id)}/page-count`),
   },
 

@@ -25,7 +25,7 @@ export const hasDetail = (tab: ShelfTab): tab is Exclude<ShelfTab, 'wishlist'> =
 /** Status wording per shelf ("Watched" vs "Read" vs "Got it"), matching web `statusLabels`. */
 export function statusLabels(tab: ShelfTab) {
   if (tab === 'book')
-    return { inProgress: 'Reading', abandoned: 'Abandoned', done: 'Read', toTry: 'To read', markDone: 'Mark read', markTry: 'Mark unread' };
+    return { inProgress: 'Reading', abandoned: 'Paused', done: 'Read', toTry: 'To read', markDone: 'Mark read', markTry: 'Mark unread' };
   if (tab === 'wishlist')
     return { inProgress: 'In progress', abandoned: 'Dropped', done: 'Got it', toTry: 'Wanted', markDone: 'Mark got it', markTry: 'Mark wanted' };
   return { inProgress: 'Watching', abandoned: 'Dropped', done: 'Watched', toTry: 'To watch', markDone: 'Mark watched', markTry: 'Mark unwatched' };

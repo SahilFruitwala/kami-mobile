@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Cover } from '@/components/cover';
 import { RequireServer } from '@/components/require-server';
+import { BookEditSheet } from '@/components/shelves/book-edit';
+import { BookLinks } from '@/components/shelves/book-links';
 import { BookProgress } from '@/components/shelves/book-progress';
 import { EpisodeTracker } from '@/components/shelves/episode-tracker';
 import { WatchWhere } from '@/components/shelves/watch-where';
@@ -84,6 +86,7 @@ function Detail({
   const { item } = detail;
   const tab = detail.type;
   const actions = useShelfItemActions(tab);
+  const [editing, setEditing] = useState(false);
   const target = { id: item.id, title: item.title, status: item.status, episodesWatched: detail.type === 'tv' ? detail.item.episodesWatched : null };
   const { labels } = actions;
   const busy = actions.isBusy(item.id);
@@ -163,11 +166,12 @@ function Detail({
             <Button
               icon="remove-circle-outline"
               kind="plain"
-              label={tab === 'book' ? 'Abandon book' : 'Drop series'}
+              label={tab === 'book' ? 'Pause book' : 'Drop series'}
               disabled={busy}
               onPress={() => actions.setAbandoned(target, true)}
             />
           ) : null}
+          {detail.type === 'book' ? <Button icon="create-outline" kind="plain" label="Edit details" onPress={() => setEditing(true)} /> : null}
           <Button icon="trash-outline" kind="danger" label="Remove" disabled={busy} onPress={() => actions.remove(target, onRemoved)} />
         </View>
 
@@ -195,7 +199,10 @@ function Detail({
         ) : null}
 
         {detail.type === 'book' ? (
-          <BookProgress key={`${detail.item.id}:${detail.item.progressPercent}:${detail.item.currentPage}:${detail.item.pageCount}`} book={detail.item} />
+          <>
+            <BookProgress key={`${detail.item.id}:${detail.item.progressPercent}:${detail.item.currentPage}:${detail.item.pageCount}`} book={detail.item} />
+            <BookLinks bookId={detail.item.id} />
+          </>
         ) : null}
 
         {detail.type === 'tv' ? (
@@ -221,6 +228,7 @@ function Detail({
           </View>
         ) : null}
       </View>
+      {detail.type === 'book' ? <BookEditSheet visible={editing} book={detail.item} onClose={() => setEditing(false)} /> : null}
     </ScrollView>
   );
 }
