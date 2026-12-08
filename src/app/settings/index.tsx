@@ -9,6 +9,7 @@ import { Alert } from 'react-native';
 import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { showToast } from '@/components/toast';
+import { useCompass, useSetWeekStart } from '@/hooks/use-compass';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
@@ -95,6 +96,8 @@ export default function SettingsScreen() {
         </SectionFooter>
       </Section>
 
+      {serverReady ? <CompassSection /> : null}
+
       {serverReady ? (
         <Section title="Data">
           <ExportRow />
@@ -121,6 +124,23 @@ export default function SettingsScreen() {
         <LinkRow title="Open-source licenses" onPress={() => router.push('/settings/licenses')} />
       </Section>
     </GroupedList>
+  );
+}
+
+/** Compass: the week starts on Monday or Sunday (saved on the account, shared with the web app). */
+function CompassSection() {
+  const { data } = useCompass();
+  const setWeekStart = useSetWeekStart();
+  if (!data) return null;
+  return (
+    <Section title="Compass">
+      <ControlRow title="Week starts on">
+        <Picker selectedValue={String(data.weekStart)} onValueChange={(v) => setWeekStart.mutate(v === '0' ? 0 : 1)}>
+          <Picker.Item label="Sunday" value="0" />
+          <Picker.Item label="Monday" value="1" />
+        </Picker>
+      </ControlRow>
+    </Section>
   );
 }
 

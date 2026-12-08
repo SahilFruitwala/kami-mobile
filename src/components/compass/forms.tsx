@@ -110,7 +110,7 @@ function HabitFields({ goals, editing, defaultGoalId, onClose }: HabitFormProps)
 /* ---------- goal ---------- */
 
 type Draft = { id?: string; title: string; weight: 'S' | 'M' | 'L'; dueOn: string | null };
-type GoalFormProps = { visible: boolean; editing: CompassGoal | null; onClose: () => void; onSaved?: () => void };
+type GoalFormProps = { visible: boolean; editing: CompassGoal | null; /** Draft for the next quarter while planning is open. */ next?: boolean; onClose: () => void; onSaved?: () => void };
 
 export function GoalForm(props: GoalFormProps) {
   return (
@@ -120,7 +120,7 @@ export function GoalForm(props: GoalFormProps) {
   );
 }
 
-function GoalFields({ editing, onClose, onSaved }: GoalFormProps) {
+function GoalFields({ editing, next, onClose, onSaved }: GoalFormProps) {
   const { createGoal, updateGoal } = useCompassActions();
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [name, setName] = useState(editing?.name ?? '');
@@ -136,6 +136,7 @@ function GoalFields({ editing, onClose, onSaved }: GoalFormProps) {
       name: name.trim(),
       why: why.trim() || null,
       color,
+      ...(next && !editing ? { quarter: 'next' as const } : {}),
       milestones: clean.map((m) => ({ ...(m.id ? { id: m.id } : {}), title: m.title.trim(), weight: m.weight, dueOn: m.dueOn })),
     };
     const done = () => {
@@ -148,7 +149,7 @@ function GoalFields({ editing, onClose, onSaved }: GoalFormProps) {
 
   return (
     <View style={styles.stack}>
-      <Field autoCapitalize="sentences" placeholder="Goal for this quarter" value={name} onChangeText={setName} maxLength={120} />
+      <Field autoCapitalize="sentences" placeholder={next ? 'Goal for next quarter' : 'Goal for this quarter'} value={name} onChangeText={setName} maxLength={120} />
       <Field autoCapitalize="sentences" placeholder="Why it matters (optional)" value={why} onChangeText={setWhy} multiline maxLength={400} />
       <View style={styles.swatches}>
         {GOAL_COLORS.map((c) => (

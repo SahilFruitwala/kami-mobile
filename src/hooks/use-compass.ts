@@ -3,13 +3,17 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 
 import { showToast } from '@/components/toast';
-import { compassApi, type CompassSnapshot, type GoalInput, type HabitInput, type HabitPatch } from '@/lib/api/compass';
+import { compassApi, type CompassSnapshot, type GoalInput, type HabitInput, type HabitPatch, type RetroInput, type ReviewInput } from '@/lib/api/compass';
 import { describeError } from '@/lib/api/errors';
 import type { IsoDay } from '@/lib/compass/dates';
 import { buildModel, withLog } from '@/lib/compass/model';
 import { serverReady } from '@/lib/server-ready';
 
-export const compassKeys = { all: ['compass'] as const };
+export const compassKeys = {
+  all: ['compass'] as const,
+  quarter: (id: string) => ['compass', 'quarter', id] as const,
+  year: (year: number) => ['compass', 'year', year] as const,
+};
 const KEY = compassKeys.all;
 
 const deviceZone = () => {
@@ -105,4 +109,40 @@ export function useCompassActions() {
     }),
     deleteHabit: useMutation({ mutationFn: (id: string) => compassApi.deleteHabit(id), onSuccess: refresh, onError: fail("Couldn't delete the habit") }),
   };
+}
+
+/** A past quarter, or the next one while planning is open. */
+export function useQuarter(id: string) {
+  return useQuery({ queryKey: compassKeys.quarter(id), queryFn: () => compassApi.quarter(id), enabled: serverReady, retry: false });
+}
+
+export function useYear(year: number) {
+  return useQuery({ queryKey: compassKeys.year(year), queryFn: () => compassApi.year(year), enabled: serverReady });
+}
+
+export function useSaveReview() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ReviewInput) => compassApi.saveReview(input),
+    onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => showToast(describeError(err, "Couldn't save your review.")),
+  });
+}
+
+export function useCloseQuarter() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RetroInput) => compassApi.closeQuarter(input),
+    onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
+    onError: fail("Couldn't close the quarter"),
+  });
+}
+
+export function useSetWeekStart() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (weekStart: 0 | 1) => compassApi.settings({ weekStart }),
+    onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
+    onError: fail("Couldn't change the week start"),
+  });
 }

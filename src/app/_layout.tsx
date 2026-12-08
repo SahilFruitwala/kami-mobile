@@ -85,6 +85,8 @@ function RootNavigator() {
         <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
         <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
         <Stack.Screen name="compass/goal/[id]" options={{ ...pushed, title: 'Goal' }} />
+        <Stack.Screen name="compass/quarter/[id]" options={{ ...pushed, title: 'Quarter' }} />
+        <Stack.Screen name="compass/year" options={{ ...pushed, title: 'Year' }} />
         <Stack.Screen name="library/organize" options={{ ...pushed, title: 'Folders & tags' }} />
         <Stack.Screen name="save" options={{ presentation: 'modal' }} />
         <Stack.Screen name="share" options={{ presentation: 'modal' }} />

@@ -4,6 +4,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { GoalForm } from '@/components/compass/forms';
 import { Card, CheckRow, DayStrip, PaceBar, habitSub, useGoalColor } from '@/components/compass/parts';
+import { RetroSheet, RhythmBanners, ReviewCard } from '@/components/compass/rhythm';
 import { useHabitSheets } from '@/components/compass/use-habit-sheets';
 import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
@@ -26,21 +27,29 @@ export default function CompassTab() {
 }
 
 function CompassScreen() {
-  const { model, isPending, error, refetch, isRefetching } = useCompass();
+  const { model, data, isPending, error, refetch, isRefetching } = useCompass();
   const [segment, setSegment] = useState<Segment>('today');
   const [goalForm, setGoalForm] = useState(false);
+  const [retro, setRetro] = useState(false);
   const sheets = useHabitSheets(model);
 
   const add = () => (segment === 'goals' ? setGoalForm(true) : sheets.newHabit());
 
   return (
-    <Screen title="Compass" right={model ? <IconButton name="add" label={segment === 'goals' ? 'New goal' : 'New habit'} onPress={add} /> : null}>
+    <Screen title="Compass" right={
+        model ? (
+          <View style={styles.actions}>
+            <IconButton name="calendar-outline" label="Year" onPress={() => router.push('/compass/year')} />
+            <IconButton name="add" label={segment === 'goals' ? 'New goal' : 'New habit'} onPress={add} />
+          </View>
+        ) : null
+      }>
       <ChipRow>
         <Chip label="Today" selected={segment === 'today'} onPress={() => setSegment('today')} />
         <Chip label="Goals" selected={segment === 'goals'} onPress={() => setSegment('goals')} />
         <Chip label="Habits" selected={segment === 'habits'} onPress={() => setSegment('habits')} />
       </ChipRow>
-      {!model ? (
+      {!model || !data ? (
         <Empty
           icon={error ? 'alert-circle-outline' : 'hourglass-outline'}
           title={error ? "Couldn't load Compass" : isPending ? 'Loading…' : 'Nothing here'}
@@ -54,12 +63,15 @@ function CompassScreen() {
           <ThemedText type="caption" themeColor="textSecondary">
             Week {model.weekNumber} of {model.weekCount} · {model.daysLeft} {model.daysLeft === 1 ? 'day' : 'days'} left in the quarter
           </ThemedText>
+          <RhythmBanners rhythm={data.rhythm} onRetro={() => setRetro(true)} />
+          {segment === 'today' ? <ReviewCard key={data.rhythm.reviewWeek ?? 'none'} rhythm={data.rhythm} /> : null}
           {segment === 'today' ? <Today model={model} onOpen={sheets.openHabit} onNew={() => sheets.newHabit()} /> : null}
           {segment === 'goals' ? <Goals model={model} onNew={() => setGoalForm(true)} /> : null}
           {segment === 'habits' ? <Habits model={model} onOpen={sheets.openHabit} onNew={() => sheets.newHabit()} /> : null}
         </ScrollView>
       )}
       {sheets.element}
+      {data ? <RetroSheet rhythm={data.rhythm} visible={retro} onClose={() => setRetro(false)} /> : null}
       <GoalForm visible={goalForm} editing={null} onClose={() => setGoalForm(false)} />
     </Screen>
   );
@@ -214,6 +226,7 @@ export function HabitCard({ view, onOpen }: { view: HabitView; onOpen: () => voi
 const styles = StyleSheet.create({
   content: { padding: Spacing.three, gap: Spacing.three },
   gap: { gap: Spacing.three },
+  actions: { flexDirection: 'row' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.two },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexShrink: 1 },
   swatch: { width: 10, height: 10, borderRadius: 5 },
