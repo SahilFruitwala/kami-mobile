@@ -81,7 +81,7 @@ Pushed screens: Reader, Shelf detail, Goal detail, Habit sheet. Modals: Add, She
 |---|---|---|
 | **0 — Cut dead scope** *(done)* | Remove Feeds tab/manage, Extracts, Trips (+agent chat), OPML export/import, their API modules, hooks, tests; tabs → Library·Shelves·Vault·More; fix onboarding copy; README/ROADMAP/SPEC corrections | `tsc`, `expo lint`, `jest` green; no `/api/feeds|extracts|trips` references |
 | **1 — Reader parity** *(done, untested on device)* | `tidyState`/`hasOriginal` in DB; Gist sheet; Tidy status + "Restore original" + "Retry clean-up"; auto-tag; AI status gating | Reader menu shows Gist/Tidy; works offline-degraded |
-| **2 — Compass** | Port engine + tests; Today list with check-in (check & count habits); Week/Quarter views; goal detail + milestone toggle; habit create/edit sheet | Today check-in round-trips with web; numbers match web for the same snapshot |
+| **2 — Compass** *(Today, Goals, Habits, goal detail, add/edit done; review, retro, year and week-start setting moved to phase 4)* | Port engine + tests; Today list with check-in (check & count habits); Week/Quarter views; goal detail + milestone toggle; habit create/edit sheet | Today check-in round-trips with web; numbers match web for the same snapshot |
 | **3 — Narration** | Allowance + status in Settings; player (play/pause/seek/rate/voice); position sync; fall back to `expo-speech` | Start on phone, resume position on web |
 | **4 — Shelves parity & links** | Paused label, provider/country filter, book edit/cover/synopsis, duplicates; reading-links "Yes/Undo" prompt; Compass review/retro/year | Matches web shelf features |
 | **5 — Polish** | Fonts, SF Symbols, FlashList + cold-start measure (existing P2 items); MSW integration tests | Roadmap P2 closed |

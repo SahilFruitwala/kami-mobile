@@ -16,7 +16,7 @@ pnpm lint && pnpm typecheck && pnpm test
 - **Capture:** share sheet (expo-sharing share extension / Android intent → `src/app/share.tsx`), `kamimobile://save?url=…`, single or bulk paste (≤50 links). Saves confirm with a toast and Undo.
 - **Offline:** article images are kept in an on-device store when an article is saved or opened (`src/lib/reader-images.ts`); link-only saves are fetched again when the connection returns.
 - **Shelves** use the KAMI API with React Query. Rate limits and features without a server key get clear messages (`src/lib/api/errors.ts`).
-- **Feeds, Extracts and Trips were removed** to match the web app (which dropped them in 2.0.0 / 2.2). Gist, Tidy and auto-tag are in the reader (the sparkles button, shown when the server has AI on for the account). Compass and server narration are still to come — see `docs/PARITY.md`.
+- **Feeds, Extracts and Trips were removed** to match the web app (which dropped them in 2.0.0 / 2.2). Gist, Tidy and auto-tag are in the reader (the sparkles button, shown when the server has AI on for the account). **Compass** (Today check-ins, Goals with milestones, Habits with backfill) is a tab, using the web's calculation code copied into `src/lib/compass/`. Server narration is still to come — see `docs/PARITY.md`.
 - **Tests:** Jest with `jest-expo` (`src/lib/__tests__/`); CI runs typecheck, lint, tests and `expo-doctor`.
 
 The share extension and Clerk need a development build (`eas build --profile development`). Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL` in `.env`; the web repo already accepts bearer tokens (`src/start.ts`).
