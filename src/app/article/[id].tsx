@@ -5,6 +5,7 @@ import { memo, useCallback, useMemo, useRef, useState, type ComponentProps } fro
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AudioSheet } from '@/components/reader/audio-sheet';
 import { DetailsSheet } from '@/components/reader/details-sheet';
 import { GistSheet } from '@/components/reader/gist-sheet';
 import { HighlightPanel } from '@/components/reader/highlight-panel';
@@ -19,6 +20,8 @@ import { HighlightColors, Papers, Spacing, paperTheme, type HighlightColor } fro
 import { useAiStatus, useAutoTidy } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
+import { useNarration } from '@/hooks/use-narration';
+import { useNarrationPlayer } from '@/hooks/use-narration-player';
 import { ThemeOverride } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
 import type { Highlight } from '@/lib/api/types';
@@ -84,6 +87,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const [typeSheet, setTypeSheet] = useState(false);
   const [details, setDetails] = useState(false);
   const [gist, setGist] = useState(false);
+  const [audio, setAudio] = useState(false);
   const ai = useAiStatus();
   useAutoTidy(item, ai.enabled);
   const [readFraction, setReadFraction] = useState(savedProgress);
@@ -99,6 +103,18 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const body = useBodyFetch(item.id, missingBody);
   const voice = useReadAloud({ rate: prefs.ttsRate, voice: prefs.ttsVoice });
   const toggleSpeak = () => (voice.speaking != null ? voice.stop() : voice.start(blocks.current, firstVisible.current));
+  // Server-made audio, when the account has narration. The player lives as long as the reader.
+  const narration = useNarration(item.id, ai.narration);
+  const ready = narration.view?.state === 'ready' ? narration.view : null;
+  const player = useNarrationPlayer({
+    articleId: item.id,
+    audio: ready,
+    title: item.title,
+    artist: item.author || item.siteName,
+    speed: prefs.narrationSpeed,
+  });
+  const listening = player.playing || voice.speaking != null;
+  const onListen = () => (ai.narration ? setAudio(true) : toggleSpeak());
 
   /* ---------- highlight panel ---------- */
 
@@ -234,10 +250,10 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
             <IconButton name="chevron-back" label="Back" onPress={() => router.back()} />
             <View style={styles.barRight}>
               <IconButton
-                name={speaking != null ? 'stop-circle-outline' : 'headset-outline'}
-                label={speaking != null ? 'Stop listening' : 'Listen'}
-                active={speaking != null}
-                onPress={toggleSpeak}
+                name={!ai.narration && speaking != null ? 'stop-circle-outline' : 'headset-outline'}
+                label={!ai.narration && speaking != null ? 'Stop listening' : 'Listen'}
+                active={listening}
+                onPress={onListen}
               />
               {ai.enabled ? <IconButton name="sparkles-outline" label="Gist" active={gist} onPress={() => setGist(true)} /> : null}
               <IconButton
@@ -314,6 +330,13 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
         </KeyboardAvoidingView>
 
         <TypographySheet visible={typeSheet} onClose={() => setTypeSheet(false)} />
+        <AudioSheet
+          visible={audio}
+          onClose={() => setAudio(false)}
+          narration={narration}
+          player={player}
+          deviceVoice={{ speaking: speaking != null, toggle: toggleSpeak }}
+        />
         <GistSheet visible={gist} item={item} onClose={() => setGist(false)} />
         <DetailsSheet visible={details} item={item} onClose={() => setDetails(false)} onDelete={confirmDelete} />
       </SafeAreaView>

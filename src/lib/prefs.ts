@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { PaperTone } from '@/constants/theme';
 import type { HighlightColorId } from '@/lib/api/types';
+import { DEFAULT_NARRATION_VOICE, isNarrationVoice, type NarrationVoiceId } from '@/lib/narration/voices';
 
 import { storage } from './storage';
 
@@ -42,8 +43,10 @@ export type Prefs = {
   ink: HighlightColorId;
   /** The welcome pages have been seen on this device. */
   onboarded: boolean;
-  /** Model last picked for the trip agent; null = the server's default. */
-  tripModel: string | null;
+  /** Voice picked for new server-made audio. */
+  narrationVoice: NarrationVoiceId;
+  /** Playback speed of server-made audio. */
+  narrationSpeed: number;
 };
 
 export const FONT_SIZE = { min: 14, max: 30 } as const;
@@ -68,10 +71,9 @@ const defaults: Prefs = {
   offlineImages: true,
   ink: 'vermilion',
   onboarded: false,
-  tripModel: null,
+  narrationVoice: DEFAULT_NARRATION_VOICE,
+  narrationSpeed: 1,
 };
-
-const LEGACY_TRIP_MODEL_KEY = 'kami-trip-model';
 
 function applyTheme(pref: ThemePref) {
   Appearance.setColorScheme(pref === 'system' ? 'unspecified' : pref);
@@ -100,12 +102,13 @@ export const usePrefs = create<State>()(
       // New fields get their defaults when an older blob is loaded.
       merge: (persisted, current) => {
         const saved = (persisted as { prefs?: Partial<Prefs> & { serif?: boolean } } | undefined)?.prefs ?? {};
-        const { serif, ...rest } = saved;
+        // `tripModel` belonged to the removed trip agent.
+        const { serif, tripModel: _tripModel, ...rest } = saved as typeof saved & { tripModel?: unknown };
         // v1 stored a serif on/off switch; anyone upgrading has already been through onboarding.
         const legacy: Partial<Prefs> = serif === undefined ? {} : { font: serif ? 'serif' : 'sans', onboarded: true };
-        // The trip agent's model used to live under its own key.
-        if (rest.tripModel === undefined) legacy.tripModel = storage.getItem(LEGACY_TRIP_MODEL_KEY);
-        return { ...current, prefs: { ...defaults, ...legacy, ...rest } };
+        const prefs = { ...defaults, ...legacy, ...rest };
+        if (!isNarrationVoice(prefs.narrationVoice)) prefs.narrationVoice = DEFAULT_NARRATION_VOICE;
+        return { ...current, prefs };
       },
       onRehydrateStorage: () => (state) => {
         if (state) applyTheme(state.prefs.theme);
