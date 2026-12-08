@@ -41,7 +41,7 @@ import { flushOutbox } from '@/lib/sync/outbox-runner';
 const kick = () => void flushOutbox();
 
 /** Keep a newly saved article's pictures on the device too (Settings → "Save images for offline"). */
-function keepImages(item: Pick<LibraryItem, 'contentHtml' | 'url'>) {
+export function keepItemImages(item: Pick<LibraryItem, 'contentHtml' | 'url'>) {
   if (usePrefs.getState().prefs.offlineImages) prefetchArticleImages(item.contentHtml, item.url);
 }
 
@@ -79,7 +79,7 @@ export async function saveExtracted(article: Article): Promise<string> {
   await upsertItems([{ ...item, pending: false }]);
   await enqueue({ kind: 'item.upsert', itemId: item.id });
   kick();
-  keepImages(item);
+  keepItemImages(item);
   return item.id;
 }
 
@@ -120,7 +120,7 @@ export async function saveLink(raw: string): Promise<SaveResult> {
   await upsertItems([{ ...item, pending }]);
   await enqueue({ kind: 'item.upsert', itemId: item.id });
   kick();
-  keepImages(item);
+  keepItemImages(item);
   return { ok: true, id: item.id, existing: false, pending };
 }
 
@@ -144,7 +144,7 @@ export async function saveLinks(urls: string[]): Promise<BulkResult> {
     const res = await libraryApi.bulkSave(fresh);
     // Already saved server-side: keep them locally, nothing to queue.
     await upsertItems(res.saved.map((item) => ({ ...item, pending: false })));
-    res.saved.forEach(keepImages);
+    res.saved.forEach(keepItemImages);
     return { saved: res.saved.length, skipped: skipped + res.skipped.length, failed: res.errors };
   } catch (e) {
     // Rejected outright (not a blip): every link fails with the server's reason.
@@ -295,7 +295,7 @@ async function loadBody(id: string): Promise<BodyResult> {
         pending: false,
       },
     ]);
-    keepImages({ contentHtml: stored.contentHtml, url: item.url });
+    keepItemImages({ contentHtml: stored.contentHtml, url: item.url });
     return { ok: true };
   }
   try {
@@ -320,7 +320,7 @@ async function loadBody(id: string): Promise<BodyResult> {
     ]);
     await enqueue({ kind: 'item.upsert', itemId: id });
     kick();
-    keepImages({ contentHtml: a.contentHtml, url: item.url });
+    keepItemImages({ contentHtml: a.contentHtml, url: item.url });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not fetch this article.', retry: isTransient(e) };

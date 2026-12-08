@@ -1,4 +1,4 @@
-import type { Folder, Highlight, LibraryItem } from '@/lib/api/types';
+import type { Folder, Highlight, LibraryItem, TidyState } from '@/lib/api/types';
 
 import { getDb, notifyDbChange } from './index';
 
@@ -24,6 +24,8 @@ type Row = {
   tags_json: string;
   highlights_json: string;
   pending: number;
+  tidy_state: TidyState | null;
+  has_original: number;
 };
 
 /** A list row: everything except the (large) article body. */
@@ -31,7 +33,7 @@ export type ItemSummary = Omit<LibraryItem, 'contentHtml'> & { pending: boolean 
 export type LocalItem = LibraryItem & { pending: boolean };
 
 const SUMMARY_COLUMNS =
-  'id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending';
+  'id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending, tidy_state, has_original';
 
 function parseJson<T>(raw: string, fallback: T): T {
   try {
@@ -63,6 +65,8 @@ function toSummary(r: Omit<Row, 'content_html'>): ItemSummary {
     tags: parseJson<string[]>(r.tags_json, []),
     highlights: parseJson<Highlight[]>(r.highlights_json, []),
     pending: !!r.pending,
+    tidyState: r.tidy_state ?? undefined,
+    hasOriginal: !!r.has_original,
   };
 }
 
@@ -153,8 +157,8 @@ export async function countItems(): Promise<number> {
 }
 
 // Library list pages are lean (`contentHtml: ''`), so an empty body never clobbers a cached one.
-const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending, tidy_state, has_original)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
     url = excluded.url, canonical_url = excluded.canonical_url, title = excluded.title, author = excluded.author,
     site_name = excluded.site_name, source = excluded.source, word_count = excluded.word_count,
@@ -162,7 +166,8 @@ const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_n
     content_html = CASE WHEN excluded.content_html != '' THEN excluded.content_html ELSE items.content_html END,
     hero_image = excluded.hero_image, published = excluded.published, saved_at = excluded.saved_at,
     archived = excluded.archived, favorited = excluded.favorited, folder_id = excluded.folder_id, note = excluded.note,
-    tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending`;
+    tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending,
+    tidy_state = COALESCE(excluded.tidy_state, items.tidy_state), has_original = excluded.has_original`;
 
 export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]) {
   if (!items.length) return;
@@ -175,6 +180,7 @@ export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]
           i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
           i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
           i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
+          i.tidyState ?? null, i.hasOriginal ? 1 : 0,
         ]);
       }
     } finally {
@@ -212,6 +218,20 @@ export async function patchItemsLocal(entries: readonly { id: string; patch: Loc
   await db.withTransactionAsync(async () => {
     for (const w of work) await db.runAsync(`UPDATE items SET ${w.sets.join(', ')} WHERE id = ?`, [...w.args, w.id]);
   });
+  notifyDbChange(['items']);
+}
+
+/**
+ * Take the server's copy of an article's text and Tidy state without touching the user's own
+ * edits (tags, note, folder, highlights), which may still be waiting in the outbox.
+ */
+export async function applyServerCopy(id: string, copy: Pick<LibraryItem, 'contentHtml' | 'wordCount' | 'readingMinutes'> & { tidyState?: TidyState; hasOriginal?: boolean }) {
+  const db = await getDb();
+  await db.runAsync(
+    `UPDATE items SET content_html = CASE WHEN ? != '' THEN ? ELSE content_html END,
+       word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ? WHERE id = ?`,
+    copy.contentHtml, copy.contentHtml, copy.wordCount, copy.readingMinutes, copy.tidyState ?? null, copy.hasOriginal ? 1 : 0, id,
+  );
   notifyDbChange(['items']);
 }
 

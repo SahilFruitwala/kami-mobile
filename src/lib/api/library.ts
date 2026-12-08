@@ -40,7 +40,7 @@ export const libraryApi = {
   items: {
     get: (id: string) => orNull(http.get<LibraryItem>(`/api/library/items/${seg(id)}`)),
     /** Insert or update by id / canonical URL / URL — the returned id may differ. */
-    upsert: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items', item),
+    upsert: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items?fresh=1', item),
     patch: (id: string, patch: LibraryItemPatch) => orNull(http.patch<LibraryItem>(`/api/library/items/${seg(id)}`, patch)),
     remove: (id: string) => http.delete<void>(`/api/library/items/${seg(id)}`),
   },

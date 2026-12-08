@@ -33,6 +33,9 @@ export type Article = {
   heroImage: string | null;
 };
 
+/** Where a saved copy is in the server's Tidy lifecycle (web `tidy-state.ts`). */
+export type TidyState = 'pending' | 'tidied' | 'skipped' | 'failed' | 'restored';
+
 export type ExtractOutcome = { ok: true; article: Article } | { ok: false; error: string };
 
 export type LibraryItem = {
@@ -56,6 +59,10 @@ export type LibraryItem = {
   highlights: Highlight[];
   favorited: boolean;
   note: string;
+  /** Server-owned. Absent on rows saved before the server reported it. */
+  tidyState?: TidyState;
+  /** Server-owned: an Original copy exists and can be restored. */
+  hasOriginal?: boolean;
 };
 
 export type TagOp =

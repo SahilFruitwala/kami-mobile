@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'kami.db';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /** Ordered, append-only migrations. Never edit a shipped step — add a new one. */
 const MIGRATIONS: Record<number, string> = {
@@ -55,6 +55,11 @@ const MIGRATIONS: Record<number, string> = {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
+  `,
+  // Server-owned Tidy lifecycle, so the reader can offer "Retry clean-up" / "Restore original" offline-aware.
+  2: `
+    ALTER TABLE items ADD COLUMN tidy_state TEXT;
+    ALTER TABLE items ADD COLUMN has_original INTEGER NOT NULL DEFAULT 0;
   `,
 };
 

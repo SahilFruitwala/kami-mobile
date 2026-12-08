@@ -6,6 +6,7 @@ import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-n
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DetailsSheet } from '@/components/reader/details-sheet';
+import { GistSheet } from '@/components/reader/gist-sheet';
 import { HighlightPanel } from '@/components/reader/highlight-panel';
 import ReaderBody, { type EndAction, type ReaderLook } from '@/components/reader/reader-body';
 import { TypographySheet } from '@/components/reader/typography-sheet';
@@ -15,6 +16,7 @@ import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
 import { Button, Empty, IconButton, ProgressBar } from '@/components/ui';
 import { HighlightColors, Papers, Spacing, paperTheme, type HighlightColor } from '@/constants/theme';
+import { useAiStatus, useAutoTidy } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
 import { ThemeOverride } from '@/hooks/use-theme';
@@ -81,6 +83,9 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const [clearSel, setClearSel] = useState(0);
   const [typeSheet, setTypeSheet] = useState(false);
   const [details, setDetails] = useState(false);
+  const [gist, setGist] = useState(false);
+  const ai = useAiStatus();
+  useAutoTidy(item, ai.enabled);
   const [readFraction, setReadFraction] = useState(savedProgress);
 
   const blocks = useRef<string[]>([]);
@@ -234,6 +239,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
                 active={speaking != null}
                 onPress={toggleSpeak}
               />
+              {ai.enabled ? <IconButton name="sparkles-outline" label="Gist" active={gist} onPress={() => setGist(true)} /> : null}
               <IconButton
                 name={item.favorited ? 'heart' : 'heart-outline'}
                 label={item.favorited ? 'Unfavorite' : 'Favorite'}
@@ -308,6 +314,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
         </KeyboardAvoidingView>
 
         <TypographySheet visible={typeSheet} onClose={() => setTypeSheet(false)} />
+        <GistSheet visible={gist} item={item} onClose={() => setGist(false)} />
         <DetailsSheet visible={details} item={item} onClose={() => setDetails(false)} onDelete={confirmDelete} />
       </SafeAreaView>
     </ThemeOverride.Provider>
