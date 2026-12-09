@@ -10,6 +10,7 @@ import { storage } from '@/lib/storage';
 
 export const linkKeys = {
   all: ['reading-links'] as const,
+  habit: (id: string) => [...linkKeys.all, 'habit', id] as const,
   book: (id: string) => [...linkKeys.all, 'book', id] as const,
   suggestions: (id: string) => [...linkKeys.all, 'suggestions', id] as const,
   notices: (id: string) => ['reading-link-notices', id] as const,
@@ -48,6 +49,9 @@ export function useLinkSuggestions(bookId: string) {
 // A link shows from both sides (the book and the habit), so any change refreshes both.
 const refreshLinks = (qc: QueryClient) => qc.invalidateQueries({ queryKey: linkKeys.all });
 const fail = (title: string) => (err: unknown) => Alert.alert(title, describeError(err));
+
+/** Books and folders that can tick a habit. */
+export const useHabitLinks = (habitId: string) => useQuery({ queryKey: linkKeys.habit(habitId), queryFn: () => readingLinksApi.forHabit(habitId) });
 
 export function useCreateLink() {
   const qc = useQueryClient();

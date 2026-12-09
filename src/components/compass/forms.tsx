@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View, useColorScheme } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { HabitReadingLinks } from '@/components/compass/habit-reading-links';
 import { useCompassActions } from '@/hooks/use-compass';
 import type { CompassGoal, CompassHabit, GoalInput, HabitInput } from '@/lib/api/compass';
 import { GOAL_COLORS, type GoalColor } from '@/lib/compass/colors';
@@ -102,6 +103,7 @@ function HabitFields({ goals, editing, defaultGoalId, onClose }: HabitFormProps)
           ))}
         </ChipRow>
       ) : null}
+      {h && h.kind === 'check' ? <HabitReadingLinks habitId={h.id} /> : null}
       <Button label={h ? 'Save' : 'Add habit'} onPress={submit} disabled={!valid || createHabit.isPending || updateHabit.isPending} />
     </View>
   );
