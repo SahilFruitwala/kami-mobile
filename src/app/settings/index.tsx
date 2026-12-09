@@ -9,6 +9,10 @@ import { Alert } from 'react-native';
 import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { showToast } from '@/components/toast';
+import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
+import { useImportBooks } from '@/hooks/use-shelves';
+import { parseBookCsv } from '@/lib/goodreads';
 import { useCompass, useSetWeekStart } from '@/hooks/use-compass';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
@@ -101,6 +105,7 @@ export default function SettingsScreen() {
       {serverReady ? (
         <Section title="Data">
           <ExportRow />
+          <ImportBooksRow />
           <SectionFooter>
             <NoteText>A JSON file with every article, highlight and folder. Highlights alone can be exported from the Vault.</NoteText>
           </SectionFooter>
@@ -237,6 +242,27 @@ function ImageCacheRows() {
       {size > 0 ? <ActionRow title="Clear saved images" onPress={clear} /> : null}
     </>
   );
+}
+
+/** Bulk-add books from a Goodreads or StoryGraph CSV export. */
+function ImportBooksRow() {
+  const importBooks = useImportBooks();
+  const run = async () => {
+    if (importBooks.isPending) return;
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'text/plain', '*/*'], copyToCacheDirectory: true });
+      const asset = picked.canceled ? null : picked.assets[0];
+      if (!asset) return;
+      const { source, books } = parseBookCsv(await new File(asset.uri).text());
+      const from = source === 'storygraph' ? 'StoryGraph' : 'Goodreads';
+      if (!books.length) return Alert.alert('Nothing to import', `No books found in that ${from} export.`);
+      const { imported, skipped } = await importBooks.mutateAsync({ source, books });
+      showToast(`Shelved ${imported} ${imported === 1 ? 'book' : 'books'} from ${from}${skipped ? ` (${skipped} already on your shelf)` : ''}`);
+    } catch (e) {
+      Alert.alert('Import failed', describeError(e, 'Could not read that file.'));
+    }
+  };
+  return <ActionRow title={importBooks.isPending ? 'Importing books…' : 'Import books (Goodreads / StoryGraph CSV)'} onPress={run} />;
 }
 
 function ExportRow() {

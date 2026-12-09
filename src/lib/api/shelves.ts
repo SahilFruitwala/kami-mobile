@@ -1,4 +1,5 @@
 import { http, orNull, seg } from './client';
+import type { BookCsvSource, GoodreadsBook } from '@/lib/goodreads';
 import type { LinkOutcome } from './reading-links';
 import type { EpisodeRow, ItemStatus, ShelfCard, ShelfDetail, ShelfDuplicate, ShelfTab, ShelfType, ShowSeasons } from './types';
 
@@ -47,6 +48,9 @@ export const shelvesApi = {
     fillOverview: (id: string) => http.post<{ overview: string | null }>(`${book(id)}/overview`),
     setProgress: (id: string, progress: BookProgress) =>
       http.put<{ status: ItemStatus; percent: number; links: LinkOutcome }>(`${book(id)}/progress`, progress),
+    /** Bulk-add books from a parsed Goodreads / StoryGraph export; skips ones already shelved. */
+    importBooks: (source: BookCsvSource, books: GoodreadsBook[]) =>
+      http.post<{ imported: number; skipped: number }>('/api/shelves/book/import', { source, books }),
     fillPageCount: (id: string) => http.post<{ pageCount: number | null }>(`${book(id)}/page-count`),
   },
 
