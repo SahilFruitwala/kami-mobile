@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Cover } from '@/components/cover';
@@ -9,10 +9,13 @@ import { Chip, ChipRow, Empty, Field, IconButton, ProgressBar, Screen } from '@/
 import { Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useShelfItemActions } from '@/hooks/use-shelf-item-actions';
-import { useShelfCounts, useShelfItems } from '@/hooks/use-shelves';
+import { WatchFilterSheet } from '@/components/shelves/watch-filter';
+import { useShelfCounts, useShelfItems, useWatchProvidersBatch } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
+import { storage } from '@/lib/storage';
+import { filterByService, guessCountry, regionName } from '@/lib/watch';
 import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
 
 export default function ShelvesScreen() {
@@ -32,7 +35,30 @@ function Shelves() {
   const counts = useShelfCounts();
   const list = useShelfItems(tab, status, q);
   const actions = useShelfItemActions(tab);
-  const items = list.data?.pages.flat() ?? [];
+  const pages = list.data?.pages;
+  const all = useMemo(() => pages?.flat() ?? [], [pages]);
+
+  // "Where to watch" is per device: one country, and one service per movie/tv shelf.
+  const watchable = tab === 'movie' || tab === 'tv';
+  const [country, setCountryState] = useState(() => storage.getItem('kami-watch-country') ?? guessCountry());
+  const [services, setServices] = useState<Record<string, string | null>>(() => ({
+    movie: storage.getItem('kami-movie-watch-service'),
+    tv: storage.getItem('kami-tv-watch-service'),
+  }));
+  const service = watchable ? (services[tab] ?? null) : null;
+  const [watchOpen, setWatchOpen] = useState(false);
+  const tmdbIds = useMemo(() => [...new Set(all.flatMap((i) => (i.tmdbId != null ? [String(i.tmdbId)] : [])))].sort(), [all]);
+  const providers = useWatchProvidersBatch(tab === 'tv' ? 'tv' : 'movie', tmdbIds, watchable && (watchOpen || service != null));
+  const items = useMemo(() => (service && providers.data ? filterByService(all, providers.data, country, service) : all), [all, service, providers.data, country]);
+  const setCountry = (code: string) => {
+    setCountryState(code);
+    storage.setItem('kami-watch-country', code);
+  };
+  const setService = (name: string | null) => {
+    setServices((cur) => ({ ...cur, [tab]: name }));
+    if (name) storage.setItem(`kami-${tab}-watch-service`, name);
+    else storage.removeItem(`kami-${tab}-watch-service`);
+  };
   const label = SHELF_TABS.find((t) => t.tab === tab)!.label;
 
   const switchTab = (t: ShelfTab) => {
@@ -69,6 +95,7 @@ function Shelves() {
         {statusFilters(tab).map((s) => (
           <Chip key={s} label={statusText(tab, s)} selected={status === s} onPress={() => setStatus(status === s ? null : s)} />
         ))}
+        {watchable ? <Chip label={service ? `${service} · ${regionName(country)}` : 'Where to watch'} selected={service != null} onPress={() => setWatchOpen(true)} /> : null}
       </ChipRow>
       <FlatList
         data={items}
@@ -94,6 +121,16 @@ function Shelves() {
         renderItem={({ item }) => (
           <Row tab={tab} item={item} busy={actions.isBusy(item.id)} onSetDone={actions.setDone} onRemove={actions.remove} />
         )}
+      />
+      <WatchFilterSheet
+        visible={watchOpen}
+        onClose={() => setWatchOpen(false)}
+        providers={providers.data}
+        loading={providers.isFetching}
+        country={country}
+        service={service}
+        onCountry={setCountry}
+        onService={setService}
       />
     </Screen>
   );

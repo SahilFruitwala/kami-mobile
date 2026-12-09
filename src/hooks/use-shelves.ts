@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { announceLinks } from '@/hooks/use-reading-links';
 import { lookupApi } from '@/lib/api/lookup';
@@ -62,6 +62,17 @@ export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
     queryFn: () => lookupApi.watchProviders(tmdbId!, kind),
     enabled: serverReady && !!tmdbId,
     staleTime: 12 * 60 * 60_000,
+  });
+}
+
+/** Where-to-watch for a whole shelf page, for filtering by streaming service. */
+export function useWatchProvidersBatch(kind: 'movie' | 'tv', tmdbIds: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: ['lookup', 'watch-providers-batch', kind, tmdbIds] as const,
+    queryFn: () => lookupApi.watchProvidersBatch(tmdbIds, kind),
+    enabled: serverReady && enabled && tmdbIds.length > 0,
+    staleTime: 12 * 60 * 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 

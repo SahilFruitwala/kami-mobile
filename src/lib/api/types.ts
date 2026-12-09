@@ -113,6 +113,7 @@ export type ShelfCard = {
   subtitle: string | null;
   overview: string | null;
   year: number | null;
+  tmdbId?: number | null;
   createdAt: number;
   completedAt: number | null;
   episodesWatched: number | null;

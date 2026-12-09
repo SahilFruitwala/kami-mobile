@@ -5,6 +5,8 @@ export const lookupApi = {
   tmdb: (query: string, kind: 'movie' | 'tv') => http.get<LookupResult[]>('/api/lookup/tmdb', { q: query, kind }),
   books: (query: string) => http.get<LookupResult[]>('/api/lookup/books', { q: query }),
   link: (url: string) => http.get<LookupResult | null>('/api/lookup/link', { url }),
+  watchProvidersBatch: (tmdbIds: string[], kind: 'movie' | 'tv') =>
+    http.post<Record<string, CountryWatch[]>>('/api/lookup/watch-providers-batch', { tmdbIds, kind }),
   watchProviders: (tmdbId: string, kind: 'movie' | 'tv') =>
     http.get<CountryWatch[]>('/api/lookup/watch-providers', { tmdbId, kind }),
 };
