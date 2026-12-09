@@ -3,7 +3,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useNetworkState } from 'expo-network';
 import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { LegendList } from '@legendapp/list/react-native';
+import { Alert, AppState, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
 import { toastSaved } from '@/components/save-flow';
@@ -153,9 +154,12 @@ export default function LibraryScreen() {
         </View>
       ) : null}
       {selecting ? null : <CopiedLinkBanner />}
-      <FlatList
+      <LegendList
         data={items ?? []}
         keyExtractor={(a) => a.id}
+        estimatedItemSize={96}
+        recycleItems
+        extraData={selected}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={items?.length ? undefined : styles.grow}
