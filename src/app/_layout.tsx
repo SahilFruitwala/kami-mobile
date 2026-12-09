@@ -1,6 +1,8 @@
 import '@/global.css';
 
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Fraunces_400Regular, Fraunces_600SemiBold, Fraunces_700Bold } from '@expo-google-fonts/fraunces';
+import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -55,7 +57,10 @@ export default function RootLayout() {
 
 /** Welcome pages → sign in → the app. Guards swap the available screens as the state changes. */
 function RootNavigator() {
-  const { ready, signedIn } = useAuthState();
+  const { ready: authReady, signedIn } = useAuthState();
+  const [fontsLoaded, fontError] = useFonts({ Fraunces_400Regular, Fraunces_600SemiBold, Fraunces_700Bold });
+  // A font that fails to load falls back to the system serif rather than holding the app back.
+  const ready = authReady && (fontsLoaded || !!fontError);
   const onboarded = usePrefs((s) => s.prefs.onboarded);
 
   // The splash covers the screens until the session is known (Expo Router's documented pattern).

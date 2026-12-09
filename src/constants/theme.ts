@@ -75,6 +75,9 @@ export const HIGHLIGHT_INKS = Object.keys(HighlightColors) as HighlightColor[];
 /** Opaque swatch colour for each ink. */
 export const HighlightSwatches: Record<HighlightColor, string> = { vermilion: '#C84B31', bamboo: '#6E7D6A', sumi: '#43403A' };
 
+/** Fraunces, the web app's display face. Loaded at launch (see `_layout.tsx`); weights are separate families. */
+export const Serif = { regular: 'Fraunces_400Regular', semibold: 'Fraunces_600SemiBold', bold: 'Fraunces_700Bold' } as const;
+
 export const Fonts = Platform.select({
   ios: { sans: 'system-ui', serif: 'ui-serif', rounded: 'ui-rounded', mono: 'ui-monospace' },
   default: { sans: 'normal', serif: 'serif', rounded: 'normal', mono: 'monospace' },

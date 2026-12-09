@@ -84,7 +84,7 @@ Pushed screens: Reader, Shelf detail, Goal detail, Habit sheet. Modals: Add, She
 | **2 — Compass** *(Today, Goals, Habits, goal detail, add/edit done; review, retro, year and week-start setting moved to phase 4)* | Port engine + tests; Today list with check-in (check & count habits); Week/Quarter views; goal detail + milestone toggle; habit create/edit sheet | Today check-in round-trips with web; numbers match web for the same snapshot |
 | **3 — Narration** *(done, untested on device; needs a new dev build for `expo-audio`)* | Allowance + status in Settings; player (play/pause/seek/rate/voice); position sync; fall back to `expo-speech` | Start on phone, resume position on web |
 | **4 — Shelves parity & links** *(done: Paused label, book edit/synopsis, reading links, Compass review/retro/planning/year, week-start setting, where-to-watch filter, Goodreads/StoryGraph import, habit-side reading links; library list now Legend List)* | Paused label, provider/country filter, book edit/cover/synopsis, duplicates; reading-links "Yes/Undo" prompt; Compass review/retro/year | Matches web shelf features |
-| **5 — Polish** | Fonts, SF Symbols, FlashList + cold-start measure (existing P2 items); MSW integration tests | Roadmap P2 closed |
+| **5 — Polish** *(done: Fraunces display font, Legend List instead of FlashList, MSW tests for the API client; SF Symbols dropped: Ionicons stays so iOS and Android match; cold-start measure needs a device)* | Fonts, SF Symbols, FlashList + cold-start measure (existing P2 items); MSW integration tests | Roadmap P2 closed |
 
 ## 6. Risks / open questions
 

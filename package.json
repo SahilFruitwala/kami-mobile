@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@clerk/expo": "^4.8.1",
+    "@expo-google-fonts/fraunces": "^0.4.1",
     "@expo/metro-runtime": "~57.0.17",
     "@expo/ui": "~57.0.24",
     "@expo/vector-icons": "^15.1.1",
@@ -53,6 +54,7 @@
     "fast-check": "^4.11.0",
     "jest": "~29.7.0",
     "jest-expo": "~57.0.6",
+    "msw": "^2.15.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -64,15 +66,5 @@
     "typecheck": "tsc --noEmit",
     "test": "jest"
   },
-  "private": true,
-  "jest": {
-    "preset": "jest-expo",
-    "transformIgnorePatterns": [
-      "node_modules/(?!(.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg))"
-    ],
-    "testPathIgnorePatterns": [
-      "/node_modules/",
-      "/.agents/"
-    ]
-  }
+  "private": true
 }
