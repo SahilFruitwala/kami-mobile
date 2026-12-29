@@ -21,6 +21,7 @@ export type BookEdit = Partial<{
   publishYear: number | null;
   overview: string | null;
   pageCount: number | null;
+  imageUrl: string | null;
 }>;
 
 /** `PATCH /api/shelves/{place,restaurant}/:id` — mirrors web `placeEditBody`; same rules as `BookEdit`. */
@@ -53,7 +54,7 @@ export const shelvesApi = {
   remove: (type: ShelfType, id: string) => http.delete<{ deleted: boolean }>(item(type, id)),
 
   books: {
-    /** Edit a book's record: title, author, year, synopsis, page count. */
+    /** Edit a book's record: title, author, year, synopsis, page count, cover. */
     update: (id: string, fields: BookEdit) => http.patch<{ id: string; type: ShelfType }>(item('book', id), fields),
     /** Fill a missing synopsis from Open Library (saved, so it is looked up once). */
     fillOverview: (id: string) => http.post<{ overview: string | null }>(`${book(id)}/overview`),
