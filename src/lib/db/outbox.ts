@@ -149,6 +149,12 @@ export async function mergeWaits(seq: number, keepId: string): Promise<boolean> 
   return !!(await db.getFirstAsync("SELECT seq FROM outbox WHERE failed = 1 AND seq < ? AND item_id = ? AND kind = 'item.patch' LIMIT 1", seq, keepId));
 }
 
+/** True while the server doesn't have this folder yet (made here, and still queued or parked). */
+export async function folderIsQueued(id: string): Promise<boolean> {
+  const db = await getDb();
+  return !!(await db.getFirstAsync("SELECT seq FROM outbox WHERE kind = 'folder.add' AND json_extract(payload_json, '$.id') = ? LIMIT 1", id));
+}
+
 export const enqueue = (op: OutboxOp) => enqueueAll([op]);
 
 export async function nextPending(): Promise<OutboxRow | null> {

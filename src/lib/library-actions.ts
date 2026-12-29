@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 
 import { articlesApi } from '@/lib/api/articles';
-import { API_URL, ApiError } from '@/lib/api/client';
+import { API_URL } from '@/lib/api/client';
 import { isAuthError, isTransient } from '@/lib/api/errors';
 import { libraryApi, type LibraryItemPatch } from '@/lib/api/library';
 import {
@@ -13,6 +13,7 @@ import {
   type LibraryItem,
   type TagOp,
 } from '@/lib/api/types';
+import type { BulkTarget } from '@/lib/bulk-save';
 import {
   applyServerCopy,
   deleteFolderLocal,
@@ -89,10 +90,16 @@ export async function saveExtracted(article: Article): Promise<string> {
 function linkOnlyItem(href: string): LibraryItem {
   const u = new URL(href);
   const site = u.hostname.replace(/^www\./, '');
-  const slug = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? site).replace(/[-_]+/g, ' ').replace(/\.\w+$/, '');
+  let last = u.pathname.split('/').filter(Boolean).pop() ?? site;
+  try {
+    last = decodeURIComponent(last);
+  } catch {
+    // Not valid percent-encoding: show it as it is.
+  }
+  const slug = last.replace(/[-_]+/g, ' ').replace(/\.\w+$/, '');
   return articleToItem(
     {
-      url: href, canonicalUrl: href, title: capitalize(slug), author: '', siteName: site,
+      url: href, canonicalUrl: href, title: capitalize(slug.trim()) || site, author: '', siteName: site,
       published: null, excerpt: '', contentHtml: '', wordCount: 0, readingMinutes: 1, source: 'blog', heroImage: null,
     },
   );
@@ -160,40 +167,42 @@ export async function saveLink(raw: string, { readImages = false }: { readImages
   return { ok: true, id: item.id, existing: false, pending };
 }
 
+/* ---------- many links at once (see `bulk-save-store.ts`) ---------- */
+
 export const BULK_LIMIT = 50;
 
-export type BulkResult = { saved: number; skipped: number; failed: { url: string; error: string }[] };
+/** Which of these links are already in the library on this device. */
+export async function linksInLibrary(urls: readonly string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const url of urls) if (await findItemIdByUrl(url)) found.add(url);
+  return found;
+}
 
-/**
- * Save many links at once (≤ 50). Online, the server extracts and saves them in one call
- * (`/api/library/bulk`); offline or on a network error each becomes a link-only stub to fetch later.
- */
-export async function saveLinks(urls: string[]): Promise<BulkResult> {
-  const fresh: string[] = [];
-  let skipped = 0;
-  for (const url of urls.slice(0, BULK_LIMIT)) {
-    if (await findItemIdByUrl(url)) skipped++;
-    else fresh.push(url);
+/** Keep articles the server has just saved. A folder or tags it didn't put on them are added here and synced. */
+export async function keepBulkSaved(items: readonly LibraryItem[], { folderId, tags }: BulkTarget) {
+  await upsertItems(items.map((item) => ({ ...item, pending: false })));
+  const edits: ItemEdit[] = [];
+  for (const item of items) {
+    const ops = tags.filter((tag) => !item.tags.includes(tag)).map((tag): TagOp => ({ op: 'add', tag }));
+    const patch = folderId && item.folderId !== folderId ? { folderId } : {};
+    if (!ops.length && !('folderId' in patch)) continue;
+    edits.push({
+      id: item.id,
+      local: { ...patch, ...(ops.length ? { tags: applyTagOps(item.tags, ops) } : {}) },
+      remote: { ...patch, ...(ops.length ? { tagOps: ops } : {}) },
+    });
   }
-  if (!fresh.length) return { saved: 0, skipped, failed: [] };
-  try {
-    const res = await libraryApi.bulkSave(fresh);
-    // Already saved server-side: keep them locally, nothing to queue.
-    await upsertItems(res.saved.map((item) => ({ ...item, pending: false })));
-    res.saved.forEach(keepItemImages);
-    return { saved: res.saved.length, skipped: skipped + res.skipped.length, failed: res.errors };
-  } catch (e) {
-    // Rejected outright (not a blip): every link fails with the server's reason.
-    if (e instanceof ApiError && !isTransient(e)) return { saved: 0, skipped, failed: fresh.map((url) => ({ url, error: e.message })) };
-    let saved = 0;
-    const failed: BulkResult['failed'] = [];
-    for (const url of fresh) {
-      const r = await saveLink(url);
-      if (r.ok) saved++;
-      else failed.push({ url, error: r.error });
-    }
-    return { saved, skipped, failed };
-  }
+  await commitEdits(edits);
+}
+
+/** Offline: keep each link as a link-only article, to sync and fetch later. */
+export async function keepLinksOffline(urls: readonly string[], { folderId, tags }: BulkTarget) {
+  // One apart, so the list shows them in the order they were pasted.
+  const now = Date.now();
+  const items = urls.map((url, i) => ({ ...linkOnlyItem(url), folderId, tags, savedAt: now - i }));
+  await upsertItems(items.map((item) => ({ ...item, pending: true })));
+  await enqueueAll(items.map((item) => ({ kind: 'item.upsert' as const, itemId: item.id })));
+  kick();
 }
 
 type ItemEdit = { id: string; local: LocalPatch; remote: LibraryItemPatch };

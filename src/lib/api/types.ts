@@ -107,10 +107,15 @@ export type SaveUrlResult = { ok: true; item: LibraryItem; existed: boolean } | 
 /** `added` text, found `none`, `already` done, or `partial`: some images still to go. Keep in sync with web. */
 export type ImageTextResult = { item: LibraryItem; status: 'added' | 'none' | 'already' | 'partial' };
 
+/** `POST /api/library/bulk`. `url` values are the addresses as sent; an older server leaves the optional fields out. */
 export type BulkSaveLinksResult = {
   saved: LibraryItem[];
+  /** Already in the library, and left as they were. */
   skipped: string[];
-  errors: { url: string; error: string }[];
+  /** Not saved. `retry` when sending the same address again could work. */
+  errors: { url: string; error: string; retry?: boolean }[];
+  /** Saved (so in `saved` too), but only as a link: the page's text couldn't be read. */
+  unread?: { url: string; reason: string }[];
 };
 
 /** One row of `POST /api/library/import-links` (web `importLinkSchema`). */

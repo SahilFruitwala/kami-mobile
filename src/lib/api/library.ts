@@ -29,6 +29,7 @@ export type LibraryItemPatch = {
 
 /** The server reads images for up to 30 seconds, plus the last image and fetching the page. */
 const IMAGE_TEXT_TIMEOUT_MS = 60_000;
+export type BulkSaveBody = { urls: string[]; folderId?: string; tags?: string[] };
 
 export const libraryApi = {
   /** One keyset page, newest first. The first page (no cursor) also carries folders + total. */
@@ -51,8 +52,8 @@ export const libraryApi = {
   /** Read the text in a saved article's images. */
   readImageText: (id: string) => http.post<ImageTextResult>(`/api/library/image-text/${seg(id)}`, {}, undefined, IMAGE_TEXT_TIMEOUT_MS),
 
-  /** Extract + save up to 50 links in one go. */
-  bulkSave: (urls: string[]) => http.post<BulkSaveLinksResult>('/api/library/bulk', { urls }),
+  /** Extract + save up to 50 links in one go; folder and tags go on new articles only. The server reads pages for up to 33 s. */
+  bulkSave: (body: BulkSaveBody) => http.post<BulkSaveLinksResult>('/api/library/bulk', body, undefined, 60_000),
 
   /** Add links as stubs (up to 2000 a request). Saved URLs are skipped untouched; `dryRun` counts without writing. */
   importLinks: (links: ImportLink[], opts: { dryRun?: boolean } = {}) =>

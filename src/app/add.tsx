@@ -5,12 +5,14 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CheckRow } from '@/components/check-row';
+import { BulkSaveForm, BulkSaveRun } from '@/components/bulk-save';
 import { toastSaved } from '@/components/save-flow';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useBulkRun } from '@/hooks/use-bulk-save';
 import { useTheme } from '@/hooks/use-theme';
-import { BULK_LIMIT, saveLink, saveLinks, type BulkResult } from '@/lib/library-actions';
+import { BULK_LIMIT, saveLink } from '@/lib/library-actions';
 import { linksIn } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
 
@@ -21,7 +23,7 @@ export default function AddScreen() {
   const [error, setError] = useState<string | null>(null);
   const [readImages, setReadImages] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<BulkResult | null>(null);
+  const bulkRun = useBulkRun();
   const detectClipboard = usePrefs((s) => s.prefs.detectClipboard);
 
   // Offer whatever link is on the clipboard.
@@ -40,16 +42,8 @@ export default function AddScreen() {
   const save = async () => {
     if (saving) return;
     setError(null);
-    setResult(null);
     if (!links.length) return setError('That does not look like a valid URL.');
     setSaving(true);
-    if (many) {
-      const res = await saveLinks(links);
-      setSaving(false);
-      setResult(res);
-      if (!res.failed.length) setText('');
-      return;
-    }
     const res = await saveLink(links[0], { readImages });
     setSaving(false);
     if (!res.ok) return setError(res.error);
@@ -58,6 +52,17 @@ export default function AddScreen() {
     router.push({ pathname: '/article/[id]', params: { id: res.id } });
     toastSaved(res, { opened: true });
   };
+
+  // A bulk save under way, or its results, whichever way this screen was opened.
+  if (bulkRun) {
+    return (
+      <SafeAreaView style={[styles.flex, { backgroundColor: theme.background }]}>
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <BulkSaveRun />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.background }]}>
@@ -78,34 +83,21 @@ export default function AddScreen() {
           onChangeText={(t) => {
             setText(t);
             setError(null);
-            setResult(null);
           }}
           style={styles.input}
         />
-        {many ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {links.length > BULK_LIMIT ? `${links.length} links — the first ${BULK_LIMIT} will be saved.` : `${links.length} links found.`}
-          </ThemedText>
-        ) : null}
         {many ? null : <CheckRow label="Read text from images" checked={readImages} disabled={saving} onChange={setReadImages} />}
         {error ? (
           <ThemedText type="small" selectable themeColor="danger">
             {error}
           </ThemedText>
         ) : null}
-        {result ? (
-          <ThemedText type="small" selectable themeColor={result.failed.length ? 'danger' : 'textSecondary'}>
-            Saved {result.saved}
-            {result.skipped ? `, ${result.skipped} already in your library` : ''}
-            {result.failed.length ? `, ${result.failed.length} failed:\n${result.failed.map((f) => `${f.url} — ${f.error}`).join('\n')}` : '.'}
-          </ThemedText>
-        ) : null}
-        <Button
-          label={saving ? 'Saving…' : many ? `Save ${Math.min(links.length, BULK_LIMIT)} links` : 'Save'}
-          onPress={save}
-          disabled={!text.trim() || saving}
-        />
-        <Button label={result && !result.failed.length ? 'Done' : 'Cancel'} kind="plain" onPress={() => router.back()} />
+        {many ? (
+          <BulkSaveForm links={links} onStart={() => setText('')} />
+        ) : (
+          <Button label={saving ? 'Saving…' : 'Save'} onPress={save} disabled={!text.trim() || saving} />
+        )}
+        <Button label="Cancel" kind="plain" onPress={() => router.back()} />
       </ScrollView>
     </SafeAreaView>
   );
