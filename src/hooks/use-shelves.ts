@@ -3,8 +3,10 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 
 import { announceLinks } from '@/hooks/use-reading-links';
 import { lookupApi } from '@/lib/api/lookup';
-import { shelvesApi, type BookEdit, type BookProgress, type NewShelfItem } from '@/lib/api/shelves';
+import { shelvesApi, type BookEdit, type BookProgress, type NewShelfItem, type PlaceEdit } from '@/lib/api/shelves';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
+import type { PlaceTab } from '@/lib/places';
+import { isPlaceTab } from '@/lib/shelves';
 import { serverReady } from '@/lib/server-ready';
 
 export const shelfKeys = {
@@ -20,6 +22,7 @@ export const shelfKeys = {
 /** Title / link lookups (TMDB, Open Library, link previews). Kept apart from `shelves` so writes don't refetch them. */
 export const lookupKeys = {
   search: (tab: ShelfTab, query: string) => ['lookup', 'search', tab, query] as const,
+  status: () => ['lookup', 'status'] as const,
   watchProviders: (kind: 'movie' | 'tv', tmdbId: string | null) => ['lookup', 'watch-providers', kind, tmdbId] as const,
 };
 
@@ -39,7 +42,8 @@ export function useShelfItems(tab: ShelfTab, status: ItemStatus | null, query: s
     initialPageParam: 0,
     queryFn: ({ pageParam }) => shelvesApi.list(tab, { status: status ?? undefined, query, limit: PAGE, offset: pageParam }),
     getNextPageParam: (last: ShelfCard[], all) => (last.length < PAGE ? undefined : all.length * PAGE),
-    placeholderData: (prev) => prev,
+    // Keep the last results while filtering, but never show one shelf's items on another.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === tab ? prev : undefined),
   });
 }
 
@@ -52,10 +56,28 @@ export function useLookup(tab: ShelfTab, query: string) {
   return useQuery({
     queryKey: lookupKeys.search(tab, q),
     queryFn: () => (tab === 'book' ? lookupApi.books(q) : lookupApi.tmdb(q, tab === 'tv' ? 'tv' : 'movie')),
-    enabled: serverReady && tab !== 'wishlist' && q.length >= 2,
+    enabled: serverReady && tab !== 'wishlist' && !isPlaceTab(tab) && q.length >= 2,
     staleTime: LOOKUP_STALE,
   });
 }
+
+/** Whether this server can search Google Places. A server too old to say can't. */
+export function usePlaceSearchAvailable(enabled: boolean) {
+  const query = useQuery({
+    queryKey: lookupKeys.status(),
+    queryFn: lookupApi.status,
+    enabled: serverReady && enabled,
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+  return { available: query.data?.places ?? false, checking: query.isLoading };
+}
+
+/**
+ * Google Places search. A mutation, not a query: each call is billed, so it must never run on its own
+ * (retry, refocus, reconnect), and Google's terms don't allow keeping the results once off screen.
+ */
+export const usePlaceSearch = () => useMutation({ mutationFn: (query: string) => lookupApi.places(query), gcTime: 0 });
 
 export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
   return useQuery({
@@ -161,7 +183,11 @@ export function useShelfMutations() {
         shelvesApi.tv.setSeasonWatched(v.id, v.season, v.numbers, v.watched),
       onSettled: refresh,
     }),
-    bookEdit: useMutation({ mutationFn: ({ id, ...fields }: BookEdit & { id: string }) => shelvesApi.books.update(id, fields), onSuccess: refresh }),
+    bookEdit: useMutation({ mutationFn: (v: { id: string; fields: BookEdit }) => shelvesApi.books.update(v.id, v.fields), onSuccess: refresh }),
+    placeEdit: useMutation({
+      mutationFn: (v: { tab: PlaceTab; id: string; fields: PlaceEdit }) => shelvesApi.places.update(v.tab, v.id, v.fields),
+      onSuccess: refresh,
+    }),
     fillOverview: useMutation({ mutationFn: (id: string) => shelvesApi.books.fillOverview(id), onSuccess: refresh }),
     bookProgress: useMutation({
       mutationFn: ({ id, ...progress }: BookProgress & { id: string }) => shelvesApi.books.setProgress(id, progress),

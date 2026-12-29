@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Cover } from '@/components/cover';
@@ -11,6 +11,7 @@ import { BookEditSheet } from '@/components/shelves/book-edit';
 import { BookLinks } from '@/components/shelves/book-links';
 import { BookProgress } from '@/components/shelves/book-progress';
 import { EpisodeTracker } from '@/components/shelves/episode-tracker';
+import { PlaceEditSheet } from '@/components/shelves/place-edit';
 import { WatchWhere } from '@/components/shelves/watch-where';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty } from '@/components/ui';
@@ -20,6 +21,7 @@ import { useShelfDetail } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
 import type { ShelfDetail, ShelfTab } from '@/lib/api/types';
+import { placeByline, placeLinks } from '@/lib/places';
 import { formatDate, hasDetail, httpUrl, statusText, tabFromSegment } from '@/lib/shelves';
 
 type DetailTab = Exclude<ShelfTab, 'wishlist'>;
@@ -27,9 +29,11 @@ const META: Record<DetailTab, { label: string; eyebrow: string }> = {
   movie: { label: 'Movies', eyebrow: 'Movie shelf' },
   tv: { label: 'Series', eyebrow: 'Series shelf' },
   book: { label: 'Books', eyebrow: 'Book shelf' },
+  place: { label: 'Places', eyebrow: 'Place shelf' },
+  restaurant: { label: 'Restaurants', eyebrow: 'Restaurant shelf' },
 };
 
-/** Full page for one movie, series or book — the mobile twin of web `/shelves/<kind>/<id>`. */
+/** Full page for one movie, series, book, place or restaurant — the mobile twin of web `/shelves/<kind>/<id>`. */
 export default function ShelfDetailScreen() {
   const { kind, id } = useLocalSearchParams<{ kind: string; id: string }>();
   const theme = useTheme();
@@ -61,7 +65,14 @@ export default function ShelfDetailScreen() {
 function Loader({ tab, id, eyebrow, onRemoved }: { tab: DetailTab; id: string; eyebrow: string; onRemoved: () => void }) {
   const query = useShelfDetail(tab, id);
   if (query.isPending) return <Empty icon="hourglass-outline" title="Loading…" />;
-  if (query.error) return <Empty icon="cloud-offline-outline" title="Could not load this item" hint={describeError(query.error)} />;
+  if (query.error) {
+    return (
+      <View style={styles.flex}>
+        <Empty icon="cloud-offline-outline" title="Could not load this item" hint={describeError(query.error)} />
+        <Button label="Try again" kind="plain" onPress={() => void query.refetch()} disabled={query.isFetching} style={styles.retry} />
+      </View>
+    );
+  }
   const detail = query.data;
   if (!detail || detail.type === 'wishlist') {
     return <Empty icon="albums-outline" title="Not on your shelf" hint={`This ${tab === 'tv' ? 'series' : tab} was removed, or the link is wrong.`} />;
@@ -94,9 +105,11 @@ function Detail({
   const isDone = item.status === 'done';
   const isActive = item.status === 'in_progress';
   const isDropped = item.status === 'abandoned';
-  const year = detail.type === 'book' ? detail.item.publishYear : detail.item.releaseYear;
-  const byline = detail.type === 'book' ? [detail.item.author, year].filter(Boolean).join(' · ') : year ? String(year) : '';
-  const link = httpUrl(item.link);
+  const place = detail.type === 'place' || detail.type === 'restaurant' ? detail : null;
+  const byline = bylineOf(detail);
+  const genres = 'genres' in detail ? detail.genres : [];
+  const overview = 'overview' in detail.item ? detail.item.overview : null;
+  const { maps, reference: link } = place ? placeLinks(place.item) : { maps: null, reference: httpUrl(item.link) };
   const added = formatDate(item.createdAt);
   const finished = formatDate(item.completedAt);
   const statusColor = isDone ? theme.accent : isDropped ? theme.textSecondary : theme.success;
@@ -126,9 +139,9 @@ function Detail({
               {byline}
             </ThemedText>
           ) : null}
-          {detail.genres.length ? (
+          {genres.length ? (
             <View style={styles.wrap}>
-              {detail.genres.map((g) => (
+              {genres.map((g) => (
                 <View key={g} style={[styles.tag, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
                   <ThemedText type="caption">{g}</ThemedText>
                 </View>
@@ -141,7 +154,7 @@ function Detail({
           {isDropped ? (
             <Button
               icon="refresh"
-              label={tab === 'book' ? 'Resume reading' : 'Resume watching'}
+              label={place ? labels.toTry : tab === 'book' ? 'Resume reading' : 'Resume watching'}
               disabled={busy}
               onPress={() => actions.setAbandoned(target, false)}
             />
@@ -161,27 +174,36 @@ function Detail({
               {isDone ? null : <Button icon="checkmark" label={labels.markDone} disabled={busy} onPress={() => actions.setDone(target, true)} />}
             </>
           )}
+          {maps ? <Button icon="map-outline" kind="plain" label="Open in Maps" onPress={() => void openMaps(maps)} /> : null}
           {link ? <Button icon="open-outline" kind="plain" label="Open reference" onPress={() => WebBrowser.openBrowserAsync(link)} /> : null}
           {!isDone && !isDropped && tab !== 'movie' ? (
             <Button
               icon="remove-circle-outline"
               kind="plain"
-              label={tab === 'book' ? 'Pause book' : 'Drop series'}
+              label={place ? 'Skip it' : tab === 'book' ? 'Pause book' : 'Drop series'}
               disabled={busy}
               onPress={() => actions.setAbandoned(target, true)}
             />
           ) : null}
-          {detail.type === 'book' ? <Button icon="create-outline" kind="plain" label="Edit details" onPress={() => setEditing(true)} /> : null}
+          {detail.type === 'book' || place ? <Button icon="create-outline" kind="plain" label="Edit details" onPress={() => setEditing(true)} /> : null}
           <Button icon="trash-outline" kind="danger" label="Remove" disabled={busy} onPress={() => actions.remove(target, onRemoved)} />
         </View>
 
-        {item.overview ? (
+        {place?.item.address ? (
+          <Section title="Address">
+            <ThemedText type="serif" selectable style={styles.overview}>
+              {place.item.address}
+            </ThemedText>
+          </Section>
+        ) : null}
+
+        {overview ? (
           <ThemedText type="serif" style={[styles.overview, { color: theme.text }]}>
-            {item.overview}
+            {overview}
           </ThemedText>
         ) : null}
 
-        {detail.type !== 'book' && detail.item.tmdbId != null ? (
+        {(detail.type === 'movie' || detail.type === 'tv') && detail.item.tmdbId != null ? (
           <Section title="Where to watch">
             <WatchWhere tmdbId={String(detail.item.tmdbId)} kind={detail.type} />
           </Section>
@@ -229,9 +251,20 @@ function Detail({
         ) : null}
       </View>
       {detail.type === 'book' ? <BookEditSheet visible={editing} book={detail.item} onClose={() => setEditing(false)} /> : null}
+      {place ? <PlaceEditSheet visible={editing} detail={place} onClose={() => setEditing(false)} /> : null}
     </ScrollView>
   );
 }
+
+/** The line under the title: author and year, or cuisine, price and rating. */
+function bylineOf(detail: Exclude<ShelfDetail, { type: 'wishlist' }>): string {
+  if (detail.type === 'place' || detail.type === 'restaurant') return placeByline(detail);
+  if (detail.type === 'book') return [detail.item.author, detail.item.publishYear].filter(Boolean).join(' · ');
+  return String(detail.item.releaseYear ?? '');
+}
+
+/** Through the system, so the Google Maps app opens when it is installed. */
+const openMaps = (url: string) => Linking.openURL(url).catch(() => WebBrowser.openBrowserAsync(url));
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -257,6 +290,7 @@ function DateCell({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  retry: { alignSelf: 'center', marginBottom: Spacing.five },
   bar: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   backLink: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 32, alignSelf: 'flex-start' },
   content: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.six, alignItems: 'center' },

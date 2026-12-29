@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 
 import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfTab } from '@/lib/api/types';
-import { statusLabels } from '@/lib/shelves';
+import { isPlaceTab, statusLabels } from '@/lib/shelves';
 
 import { useShelfMutations } from './use-shelves';
 
@@ -52,10 +52,11 @@ export function useShelfItemActions(tab: ShelfTab) {
   /** Books only — series move to "watching" on their own as episodes are ticked. */
   const startReading = (item: ActionItem) => tab === 'book' && status(item, 'in_progress');
 
-  /** Drop a series or abandon a book; resuming puts it back where its progress says. */
+  /** Drop a series, pause a book or skip a place; resuming puts it back where its progress says. */
   const setAbandoned = (item: ActionItem, abandoned: boolean) => {
-    if (tab !== 'tv' && tab !== 'book') return;
-    status(item, abandoned ? 'abandoned' : tab === 'tv' && !item.episodesWatched ? 'to_try' : 'in_progress');
+    const isPlace = isPlaceTab(tab);
+    if (tab !== 'tv' && tab !== 'book' && !isPlace) return;
+    status(item, abandoned ? 'abandoned' : isPlace || (tab === 'tv' && !item.episodesWatched) ? 'to_try' : 'in_progress');
   };
 
   const remove = useCallback(
