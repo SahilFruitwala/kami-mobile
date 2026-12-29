@@ -100,6 +100,7 @@ function RootNavigator() {
         <Stack.Screen name="settings/duplicates" options={{ ...pushed, title: 'Duplicates' }} />
         <Stack.Screen name="settings/kindle" options={{ ...pushed, title: 'Kindle' }} />
         <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />
+        <Stack.Screen name="settings/delete-account" options={{ ...pushed, title: 'Delete account', presentation: 'modal' }} />
         <Stack.Screen name="sync-issues" options={{ ...pushed, title: 'Sync issues' }} />
         <Stack.Screen name="compass/goal/[id]" options={{ ...pushed, title: 'Goal' }} />
         <Stack.Screen name="compass/quarter/[id]" options={{ ...pushed, title: 'Quarter' }} />

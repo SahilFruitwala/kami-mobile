@@ -28,6 +28,7 @@ import { useItem, useSavedProgress } from '@/hooks/use-library';
 import { useNarration } from '@/hooks/use-narration';
 import { useNextArticle } from '@/hooks/use-next-article';
 import { ThemeOverride } from '@/hooks/use-theme';
+import { askAiConsent } from '@/lib/ai-consent';
 import { API_URL } from '@/lib/api/client';
 import type { Highlight } from '@/lib/api/types';
 import { setProgress, type LocalItem } from '@/lib/db/items';
@@ -291,7 +292,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               onBack={() => router.back()}
               onContents={openContents}
               onFocus={missingBody ? undefined : focus.enter}
-              onGist={ai.enabled ? () => setGist(true) : undefined}
+              onGist={ai.available ? () => void askAiConsent().then((ok) => ok && setGist(true)) : undefined}
               onTypography={() => setTypeSheet(true)}
               onDetails={() => setDetails(true)}
             />

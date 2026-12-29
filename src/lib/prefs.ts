@@ -49,6 +49,8 @@ export type Prefs = {
   onboarded: boolean;
   /** File new, untagged articles with AI (when the server has AI on). */
   autoOrganize: boolean;
+  /** The signed-in user agreed that articles may be sent to AI services. Cleared on sign-out. */
+  aiConsent: boolean;
   /** Voice picked for new server-made audio. */
   narrationVoice: NarrationVoiceId;
   /** Playback speed of server-made audio. */
@@ -81,6 +83,7 @@ const defaults: Prefs = {
   ink: 'vermilion',
   onboarded: false,
   autoOrganize: true,
+  aiConsent: false,
   narrationVoice: DEFAULT_NARRATION_VOICE,
   narrationSpeed: 1,
   character: null,

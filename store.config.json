@@ -1,0 +1,36 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "copyright": "2026 Sahil Fruitwala",
+    "categories": [
+      "PRODUCTIVITY",
+      "REFERENCE"
+    ],
+    "release": {
+      "automaticRelease": false,
+      "phasedRelease": false
+    },
+    "info": {
+      "en-US": {
+        "title": "KAMI: Read Later",
+        "subtitle": "Save, read and keep articles",
+        "description": "KAMI is a quiet place for the things you mean to read.\n\nSave an article from Safari or any app with the share sheet, and read it later as a clean page: no ads, no pop-ups, no clutter. The text is kept on your iPhone, so it opens on a train, on a plane or anywhere else without a signal.\n\nREAD\n• Choose the typeface, size, spacing and paper\n• Jump around long pieces with a table of contents, or hide everything else in focus mode\n• Have an article read aloud\n• Pick up where you left off\n\nKEEP\n• Highlight in three inks and add notes\n• Find every highlight again in the Vault, and export them\n• Organize with folders, tags and ordered collections\n\nTRACK\n• Shelves for films, series, books, places and a wishlist\n• Tick off episodes and note how far you are in a book\n• See where a film or series is streaming\n\nSTEER\n• Set goals for the quarter and small habits for the day in Compass\n• Check in with a tap\n\nYOURS\n• No ads and no tracking\n• Syncs with KAMI on the web\n• Import from Pocket, Instapaper, Goodreads, Letterboxd and more\n• Export your library, or delete your account, whenever you like\n\nKAMI is free. You need a free account, so your library can follow you between your phone and the web.\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB.",
+        "keywords": [
+          "read later",
+          "reader",
+          "articles",
+          "bookmarks",
+          "highlights",
+          "notes",
+          "offline",
+          "save links",
+          "reading list"
+        ],
+        "promoText": "Save anything worth reading, and read it in peace, even offline.",
+        "supportUrl": "https://kami.simplystupidapps.com/support",
+        "marketingUrl": "https://kami.simplystupidapps.com",
+        "privacyPolicyUrl": "https://kami.simplystupidapps.com/privacy"
+      }
+    }
+  }
+}

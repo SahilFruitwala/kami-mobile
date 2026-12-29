@@ -19,10 +19,12 @@ import { useAllowance } from '@/hooks/use-narration';
 import { NARRATION_VOICES, isNarrationVoice } from '@/lib/narration/voices';
 import { words } from '@/lib/narration/format';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats, useUnfiledCount } from '@/hooks/use-library';
+import { askAiConsent, withdrawAiConsent } from '@/lib/ai-consent';
 import { API_URL } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
 import { authEnabled } from '@/lib/auth/provider';
 import { usePrefs, type ThemePref } from '@/lib/prefs';
+import { openPrivacy, openSupport } from '@/lib/site-pages';
 import { serverReady } from '@/lib/server-ready';
 import { clearImageCache, imageCacheSize } from '@/lib/reader-images';
 import { redownloadLibrary, syncNow } from '@/lib/sync/bootstrap';
@@ -42,7 +44,7 @@ function formatBytes(chars: number) {
 }
 
 /** Sections that need the server's answer first; null when it has that feature off. */
-type ServerSections = Record<'organize' | 'listening' | 'kindle' | 'compass', ReactElement | null>;
+type ServerSections = Record<'ai' | 'organize' | 'listening' | 'kindle' | 'compass', ReactElement | null>;
 
 export default function SettingsScreen() {
   return serverReady ? <ServerSettings /> : <SettingsList />;
@@ -50,11 +52,12 @@ export default function SettingsScreen() {
 
 /** `Section`s must be direct children of the list, so these are built by hooks here instead of mounted in it. */
 function ServerSettings() {
+  const ai = useAiSection();
   const organize = useAutoOrganizeSection();
   const listening = useListeningSection();
   const kindle = kindleSection(useKindle().data);
   const compass = useCompassSection();
-  return <SettingsList server={{ organize, listening, kindle, compass }} />;
+  return <SettingsList server={{ ai, organize, listening, kindle, compass }} />;
 }
 
 function SettingsList({ server }: { server?: ServerSections }) {
@@ -120,6 +123,7 @@ function SettingsList({ server }: { server?: ServerSections }) {
         </SectionFooter>
       </Section>
 
+      {server?.ai}
       {server?.organize}
       {server?.listening}
       {server?.kindle}
@@ -151,8 +155,9 @@ function SettingsList({ server }: { server?: ServerSections }) {
       {serverReady ? (
         <Section title="Danger zone">
           <ActionRow title="Delete all library data" danger onPress={() => router.push('/settings/delete-library')} />
+          <ActionRow title="Delete account" danger onPress={() => router.push('/settings/delete-account')} />
           <SectionFooter>
-            <NoteText>Removes every article, highlight and folder from your account on all devices.</NoteText>
+            <NoteText>Deleting your library removes every article, highlight and folder on all devices. Deleting your account removes everything else too, and your sign-in.</NoteText>
           </SectionFooter>
         </Section>
       ) : null}
@@ -167,6 +172,8 @@ function SettingsList({ server }: { server?: ServerSections }) {
         <InfoRow title="Version" value={Constants.expoConfig?.version ?? '—'} />
         {API_URL ? <InfoRow title="Server" value={API_URL.replace(/^https?:\/\//, '')} /> : null}
         {API_URL ? <ActionRow title="Open KAMI on the web" onPress={() => void WebBrowser.openBrowserAsync(API_URL)} /> : null}
+        {API_URL ? <ActionRow title="Privacy policy" onPress={openPrivacy} /> : null}
+        {API_URL ? <ActionRow title="Support" onPress={openSupport} /> : null}
         <ActionRow title="Show welcome tour" onPress={() => setPrefs({ onboarded: false })} />
         <LinkRow title="Open-source licenses" onPress={() => router.push('/settings/licenses')} />
       </Section>
@@ -284,6 +291,21 @@ function ImageCacheRows() {
       <InfoRow title="Saved images" value={formatBytes(size)} />
       {size > 0 ? <ActionRow title="Clear saved images" onPress={clear} /> : null}
     </>
+  );
+}
+
+/** Permission to send articles to AI services. Shown only when the account has something that would. */
+function useAiSection() {
+  const ai = useAiStatus();
+  const consent = usePrefs((s) => s.prefs.aiConsent);
+  if (!ai.available && !ai.narration) return null;
+  return (
+    <Section title="AI features">
+      <Switch label="Allow AI features" value={consent} onValueChange={(on) => (on ? void askAiConsent() : withdrawAiConsent())} />
+      <SectionFooter>
+        <NoteText>Summaries, tags, clean-up and narrated audio send an article’s text to an AI service. While this is off, KAMI sends nothing to them from this device. The privacy policy names the services.</NoteText>
+      </SectionFooter>
+    </Section>
   );
 }
 

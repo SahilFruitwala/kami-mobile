@@ -2,13 +2,16 @@ import { useAuth } from '@clerk/expo';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-import { setTokenProvider, setUnauthorizedHandler } from '@/lib/api/client';
+import { setAiConsentProvider, setTokenProvider, setUnauthorizedHandler } from '@/lib/api/client';
 import { clearBulkSave } from '@/lib/bulk-save-store';
+import { usePrefs } from '@/lib/prefs';
 import { queryClient } from '@/lib/query-client';
 import { resetLocalData, syncNow } from '@/lib/sync/bootstrap';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 import { authEnabled } from './provider';
+
+setAiConsentProvider(() => usePrefs.getState().prefs.aiConsent);
 
 export type AuthState = {
   /** Clerk has restored (or ruled out) a session. */
@@ -48,6 +51,8 @@ function ClerkEffects() {
       // Cached server data (shelves…) belongs to the previous account too.
       queryClient.clear();
       clearBulkSave();
+      // The next person to sign in answers for themselves.
+      usePrefs.getState().setPrefs({ aiConsent: false });
       void resetLocalData();
     }
     if (isSignedIn) wiped.current = false;

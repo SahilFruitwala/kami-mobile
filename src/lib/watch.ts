@@ -13,22 +13,25 @@ export function guessCountry(): string {
   return 'US';
 }
 
-export const regionName = (code: string): string => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
-  } catch {
-    return code;
+/** The country's name as the server sent it: Hermes has no `Intl.DisplayNames` to look it up with. */
+export function regionName(providers: Providers | undefined, code: string): string {
+  for (const list of Object.values(providers ?? {})) {
+    const name = list.find((c) => c.code === code)?.name;
+    if (name) return name;
   }
-};
+  return code;
+}
 
 const here = (providers: Providers, tmdbId: number | null | undefined, country: string) =>
   tmdbId == null ? undefined : providers[String(tmdbId)]?.find((c) => c.code === country);
 
-/** Countries any title is available in (plus the chosen one), named and sorted. */
+/** Countries any title is available in: the chosen one first, so it is in view, then by name. */
 export function watchCountries(providers: Providers | undefined, chosen: string) {
-  const codes = new Set<string>([chosen]);
-  for (const list of Object.values(providers ?? {})) for (const c of list) codes.add(c.code);
-  return [...codes].map((code) => ({ code, name: regionName(code) })).sort((a, b) => a.name.localeCompare(b.name));
+  const names = new Map<string, string>([[chosen, regionName(providers, chosen)]]);
+  for (const list of Object.values(providers ?? {})) for (const c of list) if (!names.has(c.code)) names.set(c.code, c.name);
+  return [...names]
+    .map(([code, name]) => ({ code, name }))
+    .sort((a, b) => Number(b.code === chosen) - Number(a.code === chosen) || a.name.localeCompare(b.name));
 }
 
 /** Streaming services with how many shelf titles each carries in the country, busiest first. */

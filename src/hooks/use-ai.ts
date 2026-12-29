@@ -15,10 +15,15 @@ export const aiKeys = {
   summary: (id: string) => [...aiKeys.all, 'summary', id] as const,
 };
 
-/** Whether this account may use AI features. Disabled (not hidden) when the server says no. */
+/**
+ * Whether AI features can run. `available`: this account has them on the server. `enabled`: that, and
+ * the user agreed to their articles being sent (lib/ai-consent.ts). Nothing may call a model otherwise.
+ */
 export function useAiStatus() {
   const q = useQuery({ queryKey: aiKeys.status(), queryFn: aiApi.status, enabled: serverReady, staleTime: 5 * 60_000 });
-  return { enabled: q.data?.enabled === true, narration: q.data?.narration === true, loading: q.isPending && serverReady };
+  const consent = usePrefs((s) => s.prefs.aiConsent);
+  const available = q.data?.enabled === true;
+  return { available, enabled: available && consent, narration: q.data?.narration === true, loading: q.isPending && serverReady };
 }
 
 const MAX_ORGANIZE_ROUNDS = 40;

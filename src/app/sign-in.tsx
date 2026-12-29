@@ -11,6 +11,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
+import { openPrivacy } from '@/lib/site-pages';
 import { usePrefs } from '@/lib/prefs';
 
 const POINTS: { icon: IconName; text: string }[] = [
@@ -84,6 +85,13 @@ export default function SignInScreen() {
               What is KAMI?
             </ThemedText>
           </Pressable>
+          {API_URL ? (
+            <Pressable accessibilityRole="link" hitSlop={8} onPress={openPrivacy} style={styles.tour}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Privacy policy
+              </ThemedText>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </SafeAreaView>

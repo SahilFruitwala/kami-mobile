@@ -24,3 +24,5 @@ The share extension and Clerk need a development build (`eas build --profile dev
 `expo start --web` works for quick previews (single-page output); web is not a release target.
 
 See `docs/PARITY.md` for the web-parity plan, what is on mobile now and what is not (section 7), and `docs/ROADMAP.md` for what is left.
+
+To release to the App Store, follow `docs/APP_STORE.md`.

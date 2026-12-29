@@ -14,7 +14,8 @@ export function Cover({ item, width, dimmed }: { item: { title: string; imageUrl
       {item.imageUrl ? (
         <Image source={item.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityLabel={`Cover of ${item.title}`} transition={150} />
       ) : (
-        <ThemedText style={{ fontFamily: Serif.regular, fontSize: width * 0.42, lineHeight: width * 0.55, color: theme.textSecondary }}>
+        // A stand-in for the picture: the title is always beside it, so VoiceOver shouldn't spell a letter.
+        <ThemedText accessible={false} accessibilityElementsHidden importantForAccessibility="no" style={{ fontFamily: Serif.regular, fontSize: width * 0.42, lineHeight: width * 0.55, color: theme.textSecondary }}>
           {item.title.charAt(0)}
         </ThemedText>
       )}

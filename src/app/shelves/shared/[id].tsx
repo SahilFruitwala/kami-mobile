@@ -25,6 +25,7 @@ import {
   joinedOn,
   type SharedShelfDetail,
 } from '@/lib/shelf-sharing';
+import { openSupport } from '@/lib/site-pages';
 import { tabFromSegment } from '@/lib/shelves';
 
 type Member = SharedShelfDetail['members'][number];
@@ -142,7 +143,7 @@ function People({ shelf, onGone }: { shelf: SharedShelfDetail; onGone: (message:
         {shelf.members.map((m) => (
           <View key={m.id} style={[styles.member, { borderBottomColor: theme.border }]}>
             <View style={[styles.initial, { backgroundColor: theme.backgroundSelected }]} accessible={false}>
-              <ThemedText type="serif">{m.name.charAt(0).toUpperCase()}</ThemedText>
+              <ThemedText type="serif" accessible={false} accessibilityElementsHidden importantForAccessibility="no">{m.name.charAt(0).toUpperCase()}</ThemedText>
             </View>
             <View style={styles.flex}>
               <ThemedText>
@@ -176,6 +177,7 @@ function People({ shelf, onGone }: { shelf: SharedShelfDetail; onGone: (message:
       ) : (
         <Button icon="log-out-outline" kind="danger" label="Leave shelf" disabled={leave.isPending} onPress={onLeave} />
       )}
+      <Button icon="flag-outline" kind="plain" label="Report a problem with this shelf" onPress={openSupport} />
     </>
   );
 }

@@ -7,6 +7,8 @@ import { fetch } from 'expo/fetch';
  * - JSON in, JSON out; a 204 resolves to `undefined`.
  * - Non-2xx throws `ApiError` whose `message` is the server's user-facing `{ error }` text.
  *   The 401 message is the stable string "Unauthorized".
+ * - Sends `x-kami-ai: off` until the user agrees to AI features, so the server keeps their articles
+ *   away from AI services in everything it does for the request (background clean-up included).
  */
 
 export class ApiError extends Error {
@@ -43,6 +45,11 @@ let onUnauthorized: (() => void) | null = null;
 export function setTokenProvider(fn: TokenProvider) {
   getToken = fn;
 }
+/** Fails closed: without an answer, nothing may go to an AI service. */
+let aiAllowed: () => boolean = () => false;
+export function setAiConsentProvider(fn: () => boolean) {
+  aiAllowed = fn;
+}
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn;
 }
@@ -65,7 +72,7 @@ function buildUrl(path: string, query?: Query): string {
 
 export async function authHeaders(extra?: Record<string, string>, opts?: { fresh?: boolean }): Promise<Record<string, string>> {
   const token = await getToken(opts);
-  return { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra };
+  return { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(aiAllowed() ? {} : { 'x-kami-ai': 'off' }), ...extra };
 }
 
 type SendOptions = {
@@ -161,6 +168,12 @@ export const http = {
   stream: (path: string, body: unknown, signal: AbortSignal) =>
     send('POST', path, { body, signal, accept: 'text/event-stream', timeoutMs: 0 }),
 };
+
+/** Deleting an account clears out storage and the sign-in service too, which can outlast the default. */
+const ACCOUNT_TIMEOUT_MS = 60_000;
+
+/** Delete the account and everything the server keeps for it. For good. */
+export const deleteAccount = () => request<void>('DELETE', '/api/account', { timeoutMs: ACCOUNT_TIMEOUT_MS });
 
 /** Resolve a 404 to `null` (missing and not-yours look the same). */
 export async function orNull<T>(promise: Promise<T>): Promise<T | null> {

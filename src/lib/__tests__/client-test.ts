@@ -32,6 +32,28 @@ describe('api client', () => {
     expect(init.body).toBe('{"a":1}');
   });
 
+  it('keeps articles away from AI services until the user agrees', async () => {
+    mockFetch.mockResolvedValue(response(200, {}));
+    await client.http.post('/api/library/save', {});
+    expect(mockFetch.mock.calls[0][1].headers['x-kami-ai']).toBe('off');
+
+    let agreed = true;
+    client.setAiConsentProvider(() => agreed);
+    await client.http.post('/api/library/save', {});
+    expect(mockFetch.mock.calls[1][1].headers).not.toHaveProperty('x-kami-ai');
+
+    agreed = false;
+    await client.http.post('/api/library/save', {});
+    expect(mockFetch.mock.calls[2][1].headers['x-kami-ai']).toBe('off');
+  });
+
+  it('deletes the account', async () => {
+    mockFetch.mockResolvedValue(response(204, null));
+    await expect(client.deleteAccount()).resolves.toBeUndefined();
+    const [url, init] = mockFetch.mock.calls[0];
+    expect([init.method, url]).toEqual(['DELETE', 'https://kami.test/api/account']);
+  });
+
   it('drops empty query values', async () => {
     mockFetch.mockResolvedValue(response(200, []));
     await client.http.get('/api/y', { a: 1, b: undefined, c: null, d: 'x y' });
