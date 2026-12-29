@@ -7,7 +7,8 @@ import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { SharedCover } from '@/components/shelves/shared-cover';
 import { NewSharedShelfSheet, ShelfSwitcher } from '@/components/shelves/shared-shelf-parts';
-import { SharedWishSheet } from '@/components/shelves/shared-wish-sheet';
+import { SortSheet, sortLabel } from '@/components/shelves/sort-sheet';
+import { WishSheet } from '@/components/shelves/wish-sheet';
 import { showToast } from '@/components/toast';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, ProgressBar, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -24,7 +25,20 @@ import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { sharedWithText, shelfIdFrom, switcherFor } from '@/lib/shelf-sharing';
 import { storage } from '@/lib/storage';
 import { filterByService, guessCountry, regionName } from '@/lib/watch';
-import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, emptyShelfHint, hasDetail, statusFilters, statusText, tabFromSegment } from '@/lib/shelves';
+import {
+  SHELF_SEGMENTS,
+  SHELF_TABS,
+  defaultStatus,
+  emptyShelfHint,
+  hasDetail,
+  parseShelfSort,
+  sortNeedsAll,
+  sortShelf,
+  statusFilters,
+  statusText,
+  tabFromSegment,
+  type ShelfSort,
+} from '@/lib/shelves';
 
 export default function ShelvesScreen() {
   return (
@@ -43,7 +57,7 @@ function Shelves() {
   const sharedQuery = useSharedShelf(shelfId);
   const shared = (shelfId && sharedQuery.data) || null;
   const tab = shared?.type ?? tabFromSegment(params.tab) ?? 'movie';
-  /** A wish opened from a shared shelf. */
+  /** The wish that is open; wishes have no page of their own. */
   const [wish, setWish] = useState<string | null>(null);
   const [status, setStatus] = useState<ItemStatus | null>(defaultStatus(tab));
   const place = `${tab}:${shelfId ?? ''}`;
@@ -56,9 +70,21 @@ function Shelves() {
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
 
+  // Remembered per device and shelf type, under web's keys.
+  const [sorts, setSorts] = useState(
+    () => Object.fromEntries(SHELF_TABS.map((t) => [t.tab, parseShelfSort(t.tab, storage.getItem(`kami-${t.tab}-arrange`))])) as Record<ShelfTab, ShelfSort>,
+  );
+  const sort = sorts[tab];
+  const [sortOpen, setSortOpen] = useState(false);
+  const pickSort = (next: ShelfSort) => {
+    setSorts((cur) => ({ ...cur, [tab]: next }));
+    storage.setItem(`kami-${tab}-arrange`, next);
+    setSortOpen(false);
+  };
+
   const counts = useShelfCounts();
   const sharedShelves = useSharedShelves();
-  const list = useShelfItems(tab, status, q, shelfId);
+  const list = useShelfItems(tab, status, q, shelfId, sortNeedsAll(sort, status));
   const actions = useShelfItemActions(tab, shelfId ? (shared?.name ?? 'this shelf') : undefined);
   const pages = list.data?.pages;
   // Someone adding to a shared shelf between two pages can push a row onto both.
@@ -77,7 +103,10 @@ function Shelves() {
   const [watchOpen, setWatchOpen] = useState(false);
   const tmdbIds = useMemo(() => [...new Set(all.flatMap((i) => (i.tmdbId != null ? [String(i.tmdbId)] : [])))].sort(), [all]);
   const providers = useWatchProvidersBatch(tab === 'tv' ? 'tv' : 'movie', tmdbIds, watchable && (watchOpen || service != null));
-  const items = useMemo(() => (service && providers.data ? filterByService(all, providers.data, country, service) : all), [all, service, providers.data, country]);
+  const items = useMemo(() => {
+    const shown = service && providers.data ? filterByService(all, providers.data, country, service) : all;
+    return sortShelf(shown, sort, status);
+  }, [all, service, providers.data, country, sort, status]);
   const setCountry = (code: string) => {
     setCountryState(code);
     storage.setItem('kami-watch-country', code);
@@ -175,7 +204,10 @@ function Shelves() {
         </ThemedText>
       ) : null}
       <View style={styles.search}>
-        <Field placeholder={`Search ${label.toLowerCase()}`} value={query} onChangeText={setQuery} clearButtonMode="while-editing" returnKeyType="search" />
+        <View style={styles.flex}>
+          <Field placeholder={`Search ${label.toLowerCase()}`} value={query} onChangeText={setQuery} clearButtonMode="while-editing" returnKeyType="search" />
+        </View>
+        <IconButton name="swap-vertical-outline" label={`Sort by, now ${sortLabel(sort)}`} active={sort !== 'status'} onPress={() => setSortOpen(true)} />
       </View>
       <ChipRow>
         <Chip label="All" selected={status === null} onPress={() => setStatus(null)} />
@@ -185,6 +217,8 @@ function Shelves() {
         {watchable ? <Chip label={service ? `${service} · ${regionName(country)}` : 'Where to watch'} selected={service != null} onPress={() => setWatchOpen(true)} /> : null}
       </ChipRow>
       <FlatList
+        // A new order starts from the top.
+        key={sort}
         data={items}
         keyExtractor={(i) => i.id}
         keyboardShouldPersistTaps="handled"
@@ -220,6 +254,7 @@ function Shelves() {
           />
         )}
       />
+      <SortSheet visible={sortOpen} onClose={() => setSortOpen(false)} tab={tab} sort={sort} onPick={pickSort} />
       <WatchFilterSheet
         visible={watchOpen}
         onClose={() => setWatchOpen(false)}
@@ -239,7 +274,7 @@ function Shelves() {
           pickShelf(id);
         }}
       />
-      <SharedWishSheet id={shelfId ? wish : null} shelfName={shared?.name ?? 'this shelf'} onClose={() => setWish(null)} />
+      <WishSheet id={wish} sharedShelf={shelfId ? (shared?.name ?? 'this shelf') : undefined} onClose={() => setWish(null)} />
     </Screen>
   );
 }
@@ -256,8 +291,6 @@ type RowProps = {
 
 const Row = memo(function Row({ tab, shared, item, busy, onOpen, onSetDone, onRemove }: RowProps) {
   const theme = useTheme();
-  // On a shared shelf a wish opens too, to show who added it and their notes.
-  const detail = shared || hasDetail(tab);
   const Art = shared ? SharedCover : Cover;
   const done = item.status === 'done';
   const sub = item.subtitle ?? (item.year ? String(item.year) : null);
@@ -279,10 +312,10 @@ const Row = memo(function Row({ tab, shared, item, busy, onOpen, onSetDone, onRe
     <View style={[styles.row, { borderBottomColor: theme.border }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityHint={detail ? 'Opens details. Long press to remove.' : 'Long press to remove'}
-        onPress={detail ? () => onOpen(item) : undefined}
+        accessibilityHint="Opens details. Long press to remove."
+        onPress={() => onOpen(item)}
         onLongPress={() => onRemove(item)}
-        style={({ pressed }) => [styles.main, { opacity: pressed && detail ? 0.6 : 1 }]}>
+        style={({ pressed }) => [styles.main, { opacity: pressed ? 0.6 : 1 }]}>
         <Art item={item} width={44} dimmed={item.status === 'abandoned'} />
         <View style={styles.text}>
           <ThemedText type="serif" numberOfLines={2}>
@@ -316,7 +349,7 @@ const styles = StyleSheet.create({
   retry: { alignSelf: 'center', marginBottom: Spacing.five },
   about: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
   only: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
-  search: { paddingHorizontal: Spacing.three },
+  search: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three },
   text: { flex: 1, gap: Spacing.one },
   row: {
     flexDirection: 'row',

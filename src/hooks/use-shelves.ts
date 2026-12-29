@@ -8,13 +8,14 @@ import { shelvesApi, type BookEdit, type BookProgress, type NewShelfItem, type P
 import type { LinkOutcome } from '@/lib/api/reading-links';
 import type { EpisodeRow, ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import type { PlaceTab } from '@/lib/places';
-import { isPlaceTab, withWatched } from '@/lib/shelves';
+import { isPlaceTab, loadWholeShelf, withWatched } from '@/lib/shelves';
 import { serverReady } from '@/lib/server-ready';
+import type { Providers } from '@/lib/watch';
 
 export const shelfKeys = {
   all: ['shelves'] as const,
   counts: () => ['shelves', 'counts'] as const,
-  list: (tab: ShelfTab, status: ItemStatus | null, query: string) => ['shelves', 'list', tab, status, query] as const,
+  list: (tab: ShelfTab, status: ItemStatus | null, query: string, whole: boolean) => ['shelves', 'list', tab, status, query, whole] as const,
   detail: (tab: ShelfTab, id: string) => ['shelves', 'detail', tab, id] as const,
   seasons: (id: string) => ['shelves', 'seasons', id] as const,
   episodes: (id: string, season: number) => ['shelves', 'episodes', id, season] as const,
@@ -22,7 +23,8 @@ export const shelfKeys = {
   shared: () => ['shelves', 'shared'] as const,
   /** One shared shelf. Its items and activity sit under it, so losing it drops them all. */
   sharedShelf: (id: string) => ['shelves', 'shared-shelf', id] as const,
-  sharedItems: (id: string, status: ItemStatus | null, query: string) => ['shelves', 'shared-shelf', id, 'items', status, query] as const,
+  sharedItems: (id: string, status: ItemStatus | null, query: string, whole: boolean) =>
+    ['shelves', 'shared-shelf', id, 'items', status, query, whole] as const,
   sharedActivity: (id: string, limit: number) => ['shelves', 'shared-shelf', id, 'activity', limit] as const,
 };
 
@@ -42,22 +44,32 @@ const EPISODES_STALE = 60 * 60_000;
 
 export const useShelfCounts = () => useQuery({ queryKey: shelfKeys.counts(), queryFn: shelvesApi.counts, enabled: serverReady });
 
-/** Your own shelf, or with `shelfId` a shared one. */
-export function useShelfItems(tab: ShelfTab, status: ItemStatus | null, query: string, shelfId?: string) {
+/**
+ * Your own shelf, or with `shelfId` a shared one. Newest first, a page at a time; with `whole`, all of it
+ * as one page, for orders the server can't give.
+ */
+export function useShelfItems(tab: ShelfTab, status: ItemStatus | null, query: string, shelfId?: string, whole = false) {
   const showing = useShowing();
-  const queryKey: readonly unknown[] = shelfId ? shelfKeys.sharedItems(shelfId, status, query) : shelfKeys.list(tab, status, query);
+  const queryKey: readonly unknown[] = shelfId ? shelfKeys.sharedItems(shelfId, status, query, whole) : shelfKeys.list(tab, status, query, whole);
   return useInfiniteQuery({
     ...(shelfId ? { ...LIVE, subscribed: showing } : {}),
     queryKey,
     enabled: serverReady,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => {
-      const page = { status: status ?? undefined, query, limit: PAGE, offset: pageParam };
-      return shelfId ? sharedShelvesApi.items(shelfId, page) : shelvesApi.list(tab, page);
+    queryFn: (ctx) => {
+      const fetchPage = (page: { limit: number; offset: number }) => {
+        const opts = { status: status ?? undefined, query, ...page };
+        return shelfId ? sharedShelvesApi.items(shelfId, opts) : shelvesApi.list(tab, opts);
+      };
+      return whole ? loadWholeShelf(fetchPage, ctx.signal) : fetchPage({ limit: PAGE, offset: ctx.pageParam });
     },
-    getNextPageParam: (last: ShelfCard[], all) => (last.length < PAGE ? undefined : all.length * PAGE),
-    // Keep the last results while filtering, but never show one shelf's items on another.
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === queryKey[1] && prevQuery?.queryKey[2] === queryKey[2] ? prev : undefined),
+    getNextPageParam: (last: ShelfCard[], all) => (whole || last.length < PAGE ? undefined : all.length * PAGE),
+    // Keep the last results while filtering, but never show one shelf's items on another, or sort only the part that was loaded.
+    placeholderData: (prev, prevQuery) => {
+      if (!prevQuery || prevQuery.queryKey[1] !== queryKey[1] || prevQuery.queryKey[2] !== queryKey[2]) return undefined;
+      const complete = prevQuery.queryKey.at(-1) === true || (prev?.pages.at(-1)?.length ?? 0) < PAGE;
+      return whole && !complete ? undefined : prev;
+    },
   });
 }
 
@@ -111,11 +123,20 @@ export function useWatchProviders(tmdbId: string | null, kind: 'movie' | 'tv') {
   });
 }
 
-/** Where-to-watch for a whole shelf page, for filtering by streaming service. */
+/** The server takes 500 at most, and looks up new ones a few at a time: small batches stay inside the timeout. */
+const WATCH_BATCH = 100;
+
+/** Where-to-watch for everything loaded of a shelf, for filtering by streaming service. */
 export function useWatchProvidersBatch(kind: 'movie' | 'tv', tmdbIds: string[], enabled: boolean) {
   return useQuery({
     queryKey: ['lookup', 'watch-providers-batch', kind, tmdbIds] as const,
-    queryFn: () => lookupApi.watchProvidersBatch(tmdbIds, kind),
+    queryFn: async () => {
+      const found: Providers = {};
+      for (let i = 0; i < tmdbIds.length; i += WATCH_BATCH) {
+        Object.assign(found, await lookupApi.watchProvidersBatch(tmdbIds.slice(i, i + WATCH_BATCH), kind));
+      }
+      return found;
+    },
     enabled: serverReady && enabled && tmdbIds.length > 0,
     staleTime: 12 * 60 * 60_000,
     placeholderData: keepPreviousData,

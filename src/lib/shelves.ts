@@ -1,5 +1,5 @@
 import type { NewShelfItem } from '@/lib/api/shelves';
-import type { EpisodeRow, ItemStatus, ShelfTab } from '@/lib/api/types';
+import type { EpisodeRow, ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import type { PlaceTab } from '@/lib/places';
 
 /** Route segment per shelf — same paths as the web app (`/shelves/movies/:id`, …). */
@@ -63,6 +63,47 @@ export function defaultStatus(tab: ShelfTab): ItemStatus | null {
   if (tab === 'movie' || isPlaceTab(tab)) return 'to_try';
   if (tab === 'tv' || tab === 'book') return 'in_progress';
   return null;
+}
+
+// Sort orders: keep in sync with web `media-shelf-view.tsx`, which sorts on the client too.
+export type ShelfSort = 'status' | 'title' | 'year' | 'added';
+
+/** The orders a shelf offers (places have no year). */
+export const shelfSorts = (tab: ShelfTab): ShelfSort[] => (isPlaceTab(tab) ? ['status', 'title', 'added'] : ['status', 'title', 'year', 'added']);
+
+/** A remembered order, or the default. */
+export const parseShelfSort = (tab: ShelfTab, stored: string | null): ShelfSort => shelfSorts(tab).find((s) => s === stored) ?? 'status';
+
+const STATUS_ORDER: ItemStatus[] = ['in_progress', 'to_try', 'done', 'abandoned'];
+
+/** The server only lists newest first, so any other order is right only with the whole shelf in hand. */
+export const sortNeedsAll = (sort: ShelfSort, status: ItemStatus | null) => sort === 'title' || sort === 'year' || (sort === 'status' && status === null);
+
+/** `items` come newest first, and stay so within a tie. No year goes last. */
+export function sortShelf(items: ShelfCard[], sort: ShelfSort, status: ItemStatus | null): ShelfCard[] {
+  if (sort === 'title') return [...items].sort((a, b) => a.title.localeCompare(b.title));
+  if (sort === 'year') return [...items].sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  if (sort === 'added') return [...items].sort((a, b) => b.createdAt - a.createdAt);
+  return status === null ? STATUS_ORDER.flatMap((s) => items.filter((i) => i.status === s)) : items;
+}
+
+/** The most rows the server gives per request (web `shelfListQuery`). */
+export const SHELF_MAX_PAGE = 200;
+
+/** Every row of a shelf, page by page. All or nothing: a page that fails fails the lot. */
+export async function loadWholeShelf(
+  fetchPage: (page: { limit: number; offset: number }) => Promise<ShelfCard[]>,
+  signal?: AbortSignal,
+): Promise<ShelfCard[]> {
+  const byId = new Map<string, ShelfCard>();
+  for (let offset = 0; ; offset += SHELF_MAX_PAGE) {
+    const page = await fetchPage({ limit: SHELF_MAX_PAGE, offset });
+    if (signal?.aborted) throw new Error('Cancelled');
+    const before = byId.size;
+    // Something added between two pages pushes a row onto both.
+    for (const item of page) byId.set(item.id, item);
+    if (page.length < SHELF_MAX_PAGE || byId.size === before) return [...byId.values()];
+  }
 }
 
 type AddForm = { title: string; notes: string; link: string; imageUrl: string; metadata: Record<string, string> };
