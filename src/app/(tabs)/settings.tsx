@@ -8,23 +8,18 @@ import { Alert } from 'react-native';
 
 import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
+import { dataSection } from '@/components/settings/data-section';
 import { showToast } from '@/components/toast';
 import { Screen } from '@/components/ui';
-import * as DocumentPicker from 'expo-document-picker';
-import { File } from 'expo-file-system';
-import { useImportBooks } from '@/hooks/use-shelves';
-import { parseBookCsv } from '@/lib/goodreads';
 import { useCompass, useSetWeekStart } from '@/hooks/use-compass';
 import { organizeLibrary, useAiStatus } from '@/hooks/use-ai';
 import { useAllowance } from '@/hooks/use-narration';
-import { saveLinks, BULK_LIMIT } from '@/lib/library-actions';
 import { NARRATION_VOICES, isNarrationVoice } from '@/lib/narration/voices';
 import { words } from '@/lib/narration/format';
 import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats, useUnfiledCount } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
 import { authEnabled } from '@/lib/auth/provider';
-import { exportLibrary } from '@/lib/export';
 import { usePrefs, type ThemePref } from '@/lib/prefs';
 import { serverReady } from '@/lib/server-ready';
 import { clearImageCache, imageCacheSize } from '@/lib/reader-images';
@@ -132,16 +127,7 @@ export default function SettingsScreen() {
 
       {serverReady ? <CompassSection /> : null}
 
-      {serverReady ? (
-        <Section title="Data">
-          <ExportRow />
-          <ImportLibraryRow />
-          <ImportBooksRow />
-          <SectionFooter>
-            <NoteText>Export is a JSON file with every article, highlight and folder; highlights alone can be exported from the Vault. Import adds the links from a KAMI library file you don’t already have.</NoteText>
-          </SectionFooter>
-        </Section>
-      ) : null}
+      {serverReady ? dataSection() : null}
 
       {serverReady ? (
         <Section title="Danger zone">
@@ -282,43 +268,6 @@ function ImageCacheRows() {
   );
 }
 
-/** Bulk-add books from a Goodreads or StoryGraph CSV export. */
-function ImportBooksRow() {
-  const importBooks = useImportBooks();
-  const run = async () => {
-    if (importBooks.isPending) return;
-    try {
-      const picked = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'text/plain', '*/*'], copyToCacheDirectory: true });
-      const asset = picked.canceled ? null : picked.assets[0];
-      if (!asset) return;
-      const { source, books } = parseBookCsv(await new File(asset.uri).text());
-      const from = source === 'storygraph' ? 'StoryGraph' : 'Goodreads';
-      if (!books.length) return Alert.alert('Nothing to import', `No books found in that ${from} export.`);
-      const { imported, skipped } = await importBooks.mutateAsync({ source, books });
-      showToast(`Shelved ${imported} ${imported === 1 ? 'book' : 'books'} from ${from}${skipped ? ` (${skipped} already on your shelf)` : ''}`);
-    } catch (e) {
-      Alert.alert('Import failed', describeError(e, 'Could not read that file.'));
-    }
-  };
-  return <ActionRow title={importBooks.isPending ? 'Importing books…' : 'Import books (Goodreads / StoryGraph CSV)'} onPress={run} />;
-}
-
-function ExportRow() {
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await exportLibrary();
-    } catch (e) {
-      Alert.alert('Export failed', describeError(e, 'Please try again.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <ActionRow title={busy ? 'Preparing export…' : 'Export library'} onPress={run} />;
-}
-
 /** Auto-organize with AI: tags and a folder for articles that have neither. Hidden when AI is off. */
 function AutoOrganizeSection() {
   const ai = useAiStatus();
@@ -391,37 +340,4 @@ function ListeningSection() {
       </SectionFooter>
     </Section>
   );
-}
-
-/** Add the links from a KAMI library JSON export that aren't in the library yet. */
-function ImportLibraryRow() {
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    if (busy) return;
-    try {
-      const picked = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain', '*/*'], copyToCacheDirectory: true });
-      const asset = picked.canceled ? null : picked.assets[0];
-      if (!asset) return;
-      setBusy(true);
-      const parsed = JSON.parse(await new File(asset.uri).text()) as { library?: { url?: unknown }[] };
-      if (!Array.isArray(parsed?.library)) throw new Error('That JSON is not a KAMI library export.');
-      const urls = [...new Set(parsed.library.map((r) => r?.url).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u)))];
-      if (!urls.length) return Alert.alert('Nothing to import', 'No article links found in that file.');
-      let saved = 0;
-      let skipped = 0;
-      let failed = 0;
-      for (let i = 0; i < urls.length; i += BULK_LIMIT) {
-        const r = await saveLinks(urls.slice(i, i + BULK_LIMIT));
-        saved += r.saved;
-        skipped += r.skipped;
-        failed += r.failed.length;
-      }
-      showToast(`Imported ${saved} ${saved === 1 ? 'article' : 'articles'}${skipped ? ` (${skipped} already saved)` : ''}${failed ? `, ${failed} failed` : ''}`);
-    } catch (e) {
-      Alert.alert('Import failed', describeError(e, 'Could not read that file.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <ActionRow title={busy ? 'Importing…' : 'Import library (JSON)'} onPress={run} />;
 }
