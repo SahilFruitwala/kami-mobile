@@ -42,6 +42,9 @@ async function run(userId: string) {
 
   const mine = ++seq;
   const seen = new Set<string>();
+  const localIds = async () => (await (await getDb()).getAllAsync<{ id: string }>('SELECT id FROM items')).map((r) => r.id);
+  // Only these can turn out stale: an article saved while the pages load is on none of them.
+  const before = new Set(await localIds());
   let cursor: LibraryCursor | null = null;
   let first = true;
 
@@ -67,10 +70,8 @@ async function run(userId: string) {
   if (mine !== seq) return;
   // Reconcile deletions made elsewhere: anything we hold that the server no longer lists (and that has no
   // unsent writes — e.g. a save still waiting to upload) is gone.
-  const db = await getDb();
   const dirty = await itemIdsWithPendingWrites();
-  const local = await db.getAllAsync<{ id: string }>('SELECT id FROM items');
-  const stale = local.map((r) => r.id).filter((id) => !seen.has(id) && !dirty.has(id));
+  const stale = (await localIds()).filter((id) => before.has(id) && !seen.has(id) && !dirty.has(id));
   if (stale.length && (await countItems()) > 0) await deleteItemsLocal(stale);
   await setMeta('lastSyncAt', String(Date.now()));
 }

@@ -33,7 +33,7 @@ export function ThisWeek() {
           This week
         </ThemedText>
         {week && review ? (
-          <Pressable accessibilityRole="link" onPress={() => router.navigate('/compass')} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+          <Pressable accessibilityRole="link" onPress={() => router.navigate({ pathname: '/compass', params: { review: String(Date.now()) } })} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
             <ThemedText type="smallBold" themeColor="accent">
               {review < week.weekStart ? "Last week's review" : 'Weekly review'} →
             </ThemedText>

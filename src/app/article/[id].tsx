@@ -1,10 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { memo, useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useHideMiniPlayer } from '@/components/player/use-mini-player';
 import { AudioSheet } from '@/components/reader/audio-sheet';
 import { ContentsSheet } from '@/components/reader/contents-sheet';
 import { DetailsSheet } from '@/components/reader/details-sheet';
@@ -25,12 +26,12 @@ import { useAiStatus, useAutoTidy } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
 import { useNarration } from '@/hooks/use-narration';
-import { useNarrationPlayer } from '@/hooks/use-narration-player';
 import { ThemeOverride } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
 import type { Highlight } from '@/lib/api/types';
 import { setProgress, type LocalItem } from '@/lib/db/items';
 import { addHighlight, removeHighlight, removeItems, restoreHighlight, setArchived, setFavorited, updateHighlight } from '@/lib/library-actions';
+import { pause as pauseNarration, trackOf, useNarrationStore } from '@/lib/narration/player';
 import { READER_FONTS, usePrefs } from '@/lib/prefs';
 import { fromHighlightsKey, highlightsKey } from '@/lib/reader-html';
 import { readerImage } from '@/lib/reader-images';
@@ -112,23 +113,23 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const missingBody = !item.contentHtml;
   const body = useBodyFetch(item.id, missingBody);
   const voice = useReadAloud({ rate: prefs.ttsRate, voice: prefs.ttsVoice });
-  const toggleSpeak = () => (voice.speaking != null ? voice.stop() : voice.start(blocks.current, firstVisible.current));
-  // Server-made audio, when the account has narration. The player lives as long as the reader.
+  // One voice at a time: narration started from here or the mini player quiets the phone's voice, and the other way round.
+  const stopVoice = voice.stop;
+  useEffect(() => useNarrationStore.subscribe((now, before) => now.playing && !before.playing && stopVoice()), [stopVoice]);
+  const toggleSpeak = () => {
+    if (voice.speaking != null) return stopVoice();
+    pauseNarration();
+    voice.start(blocks.current, firstVisible.current);
+  };
+  // Server-made audio, when the account has narration. It plays app-wide and carries on after the reader closes.
   const narration = useNarration(item.id, ai.narration);
-  const ready = narration.view?.state === 'ready' ? narration.view : null;
-  const player = useNarrationPlayer({
-    articleId: item.id,
-    audio: ready,
-    title: item.title,
-    artist: item.author || item.siteName,
-    speed: prefs.narrationSpeed,
-  });
+  const playingHere = useNarrationStore((s) => s.playing && s.articleId === item.id);
   const speaking = voice.speaking;
   const stoppable = !ai.narration && speaking != null;
   const listen: ListenButton = {
     icon: stoppable ? 'stop-circle-outline' : 'headset-outline',
     label: stoppable ? 'Stop listening' : 'Listen',
-    active: player.playing || speaking != null,
+    active: playingHere || speaking != null,
     onPress: () => (ai.narration ? setAudio(true) : toggleSpeak()),
   };
 
@@ -146,6 +147,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
     if (panelOpen) closePanel();
     return panelOpen;
   });
+  useHideMiniPlayer(item.id, focus.on && !focus.dockVisible);
 
   const openHighlight = (h: Highlight) => {
     setQuote(null);
@@ -361,7 +363,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
           visible={audio}
           onClose={() => setAudio(false)}
           narration={narration}
-          player={player}
+          track={trackOf(item)}
           deviceVoice={{ speaking: speaking != null, toggle: toggleSpeak }}
         />
         <GistSheet visible={gist} item={item} onClose={() => setGist(false)} />

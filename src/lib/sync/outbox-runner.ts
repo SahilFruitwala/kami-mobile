@@ -22,7 +22,8 @@ async function send(op: Exclude<OutboxOp, CollectionOp>) {
       const saved = await libraryApi.items.upsert(item);
       // The server dedups by URL and may answer with a different id — adopt it everywhere.
       await remapItemId(item.id, saved.id);
-      await upsertItems([{ ...saved, pending: false }]);
+      // A link saved offline still needs its text: `retryPendingSaves` fetches it after this.
+      await upsertItems([{ ...saved, pending: item.pending && !saved.contentHtml }]);
       return;
     }
     case 'item.patch':

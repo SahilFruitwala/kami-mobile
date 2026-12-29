@@ -297,4 +297,21 @@ describe('bootstrap', () => {
     expect(await getItem('stale')).toBeNull();
     expect(await lists()).toEqual({ c: ['old'] });
   });
+
+  it('keeps an article saved while the pages were loading', async () => {
+    library.page.mockImplementationOnce(async () => {
+      await upsertItems([item('justSaved')]);
+      return page(['a']);
+    });
+    await syncLibrary('u');
+    expect(await getItem('justSaved')).not.toBeNull();
+  });
+
+  it('still fetches the text of a link saved offline after it has been sent', async () => {
+    library.items.upsert.mockImplementation(async (i) => i);
+    await upsertItems([{ ...item('stub'), pending: true }]);
+    await enqueue({ kind: 'item.upsert', itemId: 'stub' });
+    await online();
+    expect((await getItem('stub'))?.pending).toBe(true);
+  });
 });

@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
+import { BottomTabBar } from 'expo-router/js-tabs';
 import type { ColorValue } from 'react-native';
 
 import { NamePrompt } from '@/components/name-prompt';
 import { PendingInvite } from '@/components/shelves/pending-invite';
+import { MiniPlayer } from '@/components/player/mini-player';
 import { useAutoOrganize } from '@/hooks/use-ai';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -19,6 +21,12 @@ export default function TabsLayout() {
   return (
     <>
       <Tabs
+        tabBar={(props) => (
+          <>
+            <MiniPlayer />
+            <BottomTabBar {...props} />
+          </>
+        )}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: theme.accent,

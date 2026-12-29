@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -31,6 +31,13 @@ function CompassScreen() {
   const { model, data, isPending, error, refetch, isRefetching } = useCompass();
   const client = useQueryClient();
   const [segment, setSegment] = useState<Segment>('today');
+  // "Weekly review" on the Library: a new value each tap, so it shows Today again whichever segment was left open.
+  const { review } = useLocalSearchParams<{ review?: string }>();
+  const [shownReview, setShownReview] = useState(review);
+  if (review !== shownReview) {
+    setShownReview(review);
+    if (review) setSegment('today');
+  }
   const [goalForm, setGoalForm] = useState(false);
   const [retro, setRetro] = useState(false);
   const sheets = useHabitSheets(model);

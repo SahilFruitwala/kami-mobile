@@ -1,4 +1,3 @@
-import type { BookCsvSource, GoodreadsBook } from '@/lib/goodreads';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { announceLinks, linkKeys } from '@/hooks/use-reading-links';
@@ -266,13 +265,4 @@ export function useShelfMutations(shared = false) {
       },
     }),
   };
-}
-
-/** Bulk-add books parsed from a Goodreads / StoryGraph export. */
-export function useImportBooks() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (args: { source: BookCsvSource; books: GoodreadsBook[] }) => shelvesApi.books.importBooks(args.source, args.books),
-    onSuccess: () => void invalidateShelves(qc),
-  });
 }
