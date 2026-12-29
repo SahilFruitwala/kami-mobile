@@ -1,5 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
@@ -82,6 +83,7 @@ export default function ReaderScreen() {
 function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: number }) {
   const prefs = usePrefs((s) => s.prefs);
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
 
   const paper = Papers[prefs.paper];
   const theme = useMemo(() => paperTheme(prefs.paper), [prefs.paper]);
@@ -282,6 +284,8 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
 
   return (
     <ThemeOverride.Provider value={theme}>
+      {/* The clock and battery sit on the paper, whatever the phone's own theme is. */}
+      {focused ? <StatusBar style={prefs.paper === 'night' ? 'light' : 'dark'} /> : null}
       <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: paper.bg }]}>
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           {focus.on ? null : (
