@@ -1,5 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
@@ -53,7 +54,18 @@ const ReaderPage = memo(function ReaderPage(props: Omit<ComponentProps<typeof Re
   );
 });
 
+/** The clock and battery follow the paper, which can be dark on a light phone or the other way round. */
 export default function ReaderScreen() {
+  const night = usePrefs((s) => s.prefs.paper === 'night');
+  return (
+    <>
+      <StatusBar style={night ? 'light' : 'dark'} />
+      <ReaderLoader />
+    </>
+  );
+}
+
+function ReaderLoader() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: item } = useItem(id);
   const { data: savedProgress } = useSavedProgress(id);
