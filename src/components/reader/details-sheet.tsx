@@ -7,11 +7,11 @@ import { NextInUpNext } from '@/components/collections/next-in-up-next';
 import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
 import { useFolders } from '@/hooks/use-library';
 import type { LocalItem } from '@/lib/db/items';
-import { addTag, removeTag, setFolder, setNote } from '@/lib/library-actions';
+import { addTag, removeTag, setArchived, setFolder, setNote } from '@/lib/library-actions';
 
 type Props = { visible: boolean; item: LocalItem; onClose: () => void; onDelete: () => void };
 
-/** Tags, folder, collections, note and link actions for one article. */
+/** Archive, tags, folder, collections, note and link actions for one article. */
 export function DetailsSheet({ visible, item, onClose, onDelete }: Props) {
   return (
     <Sheet visible={visible} onClose={onClose} title="Details">
@@ -29,6 +29,15 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
   return (
     <>
       <NextInUpNext articleId={item.id} onOpen={onClose} />
+      <Button
+        label={item.archived ? 'Move to inbox' : 'Archive'}
+        kind="plain"
+        icon={item.archived ? 'arrow-undo-outline' : 'archive-outline'}
+        onPress={() => {
+          void setArchived([item.id], !item.archived);
+          onClose();
+        }}
+      />
       <ChipRow>
         {item.tags.map((t) => (
           <Chip key={t} label={`#${t} ✕`} selected onPress={() => void removeTag(item.id, t)} />

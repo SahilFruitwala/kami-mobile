@@ -6,6 +6,7 @@ import type { PaperTone } from '@/constants/theme';
 import type { HighlightColorId } from '@/lib/api/types';
 import { DEFAULT_NARRATION_VOICE, isNarrationVoice, type NarrationVoiceId } from '@/lib/narration/voices';
 
+import { DEFAULT_READER_WIDTH, clampReaderWidth } from './reader-width';
 import { storage } from './storage';
 
 export type ThemePref = 'system' | 'light' | 'dark';
@@ -27,6 +28,8 @@ export type Prefs = {
   font: ReaderFont;
   fontSize: number;
   lineHeight: number;
+  /** Column width step: an index into READER_WIDTHS. */
+  columnWidth: number;
   /** Reopen an article at the saved scroll position. */
   resume: boolean;
   /** expo-speech rate; 1 is normal speed. */
@@ -65,6 +68,7 @@ const defaults: Prefs = {
   font: 'serif',
   fontSize: 18,
   lineHeight: 1.6,
+  columnWidth: DEFAULT_READER_WIDTH,
   resume: true,
   ttsRate: 1,
   detectClipboard: true,
@@ -111,6 +115,7 @@ export const usePrefs = create<State>()(
         const legacy: Partial<Prefs> = serif === undefined ? {} : { font: serif ? 'serif' : 'sans', onboarded: true };
         const prefs = { ...defaults, ...legacy, ...rest };
         if (!isNarrationVoice(prefs.narrationVoice)) prefs.narrationVoice = DEFAULT_NARRATION_VOICE;
+        prefs.columnWidth = clampReaderWidth(prefs.columnWidth);
         return { ...current, prefs };
       },
       onRehydrateStorage: () => (state) => {

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type M
 
 import { useLatest } from '@/hooks/use-latest';
 import { fromHighlightsKey, highlightsKey, paintHighlights, prepareArticle, selectionQuote, type PaintableHighlight } from '@/lib/reader-html';
+import { activeHeadingIndex, type TocEntry } from '@/lib/reader-toc';
 
 /** Colours and type for the page — the native side derives these from the paper tone and prefs. */
 export type ReaderLook = {
@@ -17,6 +18,10 @@ export type ReaderLook = {
   font: string;
   fontSize: number;
   lineHeight: number;
+  /** Side margin on phones, px. */
+  margin: number;
+  /** Column max-width (margins included), px. */
+  maxWidth: number;
 };
 
 export type EndAction = 'archive' | 'favorite' | 'details' | 'original';
@@ -40,6 +45,8 @@ type Props = {
   bottomInset: number;
   /** Bump to drop the current text selection (after it was inked or the panel was closed). */
   clearSelection: number;
+  /** Contents entry to scroll to; a new nonce repeats the jump. */
+  jump: { id: string; nonce: number } | null;
   /** Block being read aloud. */
   speaking: number | null;
   archived: boolean;
@@ -50,6 +57,10 @@ type Props = {
   onOpenLink: (href: string) => Promise<void>;
   onProgress: (progress: number, block: number) => Promise<void>;
   onBlocks: (blocks: string[]) => Promise<void>;
+  /** The contents list (empty when there are too few headings). */
+  onHeadings: (entries: TocEntry[]) => Promise<void>;
+  /** The section being read changed; null above the first heading. */
+  onActiveHeading: (id: string | null) => Promise<void>;
   onEndAction: (action: EndAction) => Promise<void>;
   resolveImage: (src: string) => Promise<string | null>;
 };
@@ -77,6 +88,7 @@ export default function ReaderBody(props: Props) {
 
   useEffect(() => {
     void actions.current.onBlocks(prepared.blocks);
+    void actions.current.onHeadings(prepared.headings);
   }, [prepared, actions]);
 
   // Paint highlights in place so images and scroll position are untouched.
@@ -145,6 +157,45 @@ export default function ReaderBody(props: Props) {
       if (timer) clearTimeout(timer);
     };
   }, [actions]);
+
+  // The section being read, for the contents list.
+  useEffect(() => {
+    const el = scroller.current;
+    const { headings } = prepared;
+    if (!el || !headings.length) return;
+    let last: string | null | undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const update = () => {
+      timer = null;
+      const top = el.getBoundingClientRect().top;
+      const tops = headings.map((h) => (headingNode(body.current, h.id)?.getBoundingClientRect().top ?? Infinity) - top);
+      const id = headings[activeHeadingIndex(tops)]?.id ?? null;
+      if (id === last) return;
+      last = id;
+      void actions.current.onActiveHeading(id);
+    };
+    const onScroll = () => {
+      timer ??= setTimeout(update, 250);
+    };
+    update();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (timer) clearTimeout(timer);
+    };
+  }, [prepared, actions]);
+
+  // Jump to a heading picked in the contents list.
+  const jumpId = props.jump?.id;
+  const jumpNonce = props.jump?.nonce;
+  useEffect(() => {
+    const el = scroller.current;
+    const node = jumpId ? headingNode(body.current, jumpId) : null;
+    if (!el || !node) return;
+    const top = el.scrollTop + node.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
+  }, [jumpId, jumpNonce]);
 
   // Report the selection once the handles settle.
   useEffect(() => {
@@ -232,6 +283,8 @@ export default function ReaderBody(props: Props) {
     '--font': look.font,
     '--size': `${look.fontSize}px`,
     '--lh': String(look.lineHeight),
+    '--margin': `${look.margin}px`,
+    '--column': `${look.maxWidth}px`,
     ...Object.fromEntries(Object.entries(inks).map(([k, v]) => [`--ink-${k}`, v])),
   } as CSSProperties;
 
@@ -264,6 +317,8 @@ export default function ReaderBody(props: Props) {
   );
 }
 
+const headingNode = (root: Element | null, id: string) => root?.querySelector(`[data-toc="${id}"]`) ?? null;
+
 function EndButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <button
@@ -286,7 +341,8 @@ ${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidd
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   -webkit-tap-highlight-color: transparent;
 }
-.kami-page { max-width: 680px; margin: 0 auto; padding: 8px 24px 0; box-sizing: border-box; }
+.kami-page { max-width: var(--column); margin: 0 auto; padding: 8px var(--margin) 0; box-sizing: border-box; }
+@media (min-width: 700px) { .kami-page { padding-left: 24px; padding-right: 24px; } }
 .kami-byline { margin: 8px 0 4px; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--muted); }
 .kami-byline a { color: inherit; text-decoration: none; }
 .kami-title {
