@@ -27,6 +27,7 @@ import { useAiStatus, useAutoTidy } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
 import { useNarration } from '@/hooks/use-narration';
+import { usePhoneVoice } from '@/hooks/use-phone-voice';
 import { useNextArticle } from '@/hooks/use-next-article';
 import { ThemeOverride } from '@/hooks/use-theme';
 import { askAiConsent } from '@/lib/ai-consent';
@@ -34,6 +35,7 @@ import { API_URL } from '@/lib/api/client';
 import type { Highlight } from '@/lib/api/types';
 import { setProgress, type LocalItem } from '@/lib/db/items';
 import { addHighlight, removeHighlight, removeItems, restoreHighlight, setArchived, setFavorited, updateHighlight } from '@/lib/library-actions';
+import { textKey } from '@/lib/narration/phone';
 import { pause as pauseNarration, trackOf, useNarrationStore } from '@/lib/narration/player';
 import { READER_FONTS, usePrefs } from '@/lib/prefs';
 import { fromHighlightsKey, highlightsKey } from '@/lib/reader-html';
@@ -110,6 +112,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const [readFraction, setReadFraction] = useState(savedProgress);
 
   const blocks = useRef<string[]>([]);
+  const [text, setText] = useState<string | null>(null);
   const firstVisible = useRef(0);
   const lastSaved = useRef(savedProgress);
 
@@ -130,13 +133,22 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   // Server-made audio, when the account has narration. It plays app-wide and carries on after the reader closes.
   const narration = useNarration(item.id, ai.narration);
   const playingHere = useNarrationStore((s) => s.playing && s.articleId === item.id);
-  const speaking = voice.speaking;
-  const stoppable = !ai.narration && speaking != null;
+  // The phone's own voice plays in the same player; where that isn't possible, it reads out loud from the reader.
+  const phone = usePhoneVoice(trackOf(item), text);
+  const loadedHere = useNarrationStore((s) => s.articleId === item.id);
+  const listenWithPhone = () => void phone.listen(blocks.current, firstVisible.current);
+  const openPlayer = () => {
+    setAudio(true);
+    if (!ai.narration && !loadedHere && phone.progress === null) listenWithPhone();
+  };
+  const speaking = phone.speaking ?? voice.speaking;
+  const hasPlayer = ai.narration || phone.supported;
+  const stoppable = !hasPlayer && speaking != null;
   const listen: ListenButton = {
     icon: stoppable ? 'stop-circle-outline' : 'headset-outline',
     label: stoppable ? 'Stop listening' : 'Listen',
     active: playingHere || speaking != null,
-    onPress: () => (ai.narration ? setAudio(true) : toggleSpeak()),
+    onPress: () => (hasPlayer ? openPlayer() : toggleSpeak()),
   };
 
   /* ---------- highlight panel ---------- */
@@ -236,6 +248,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
       },
       onBlocks: async (texts: string[]) => {
         blocks.current = texts;
+        setText(textKey(texts));
       },
       onHeadings: async (entries: TocEntry[]) => setHeadings(entries),
       onActiveHeading: async (hid: string | null) => setActiveHeading(hid),
@@ -379,9 +392,9 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
         <AudioSheet
           visible={audio}
           onClose={() => setAudio(false)}
-          narration={narration}
+          narration={ai.narration ? narration : null}
           track={trackOf(item)}
-          deviceVoice={{ speaking: speaking != null, toggle: toggleSpeak }}
+          phone={{ ...phone, listen: listenWithPhone, remake: () => void phone.remake(blocks.current), aloud: { speaking: voice.speaking != null, toggle: toggleSpeak } }}
         />
         <GistSheet visible={gist} item={item} onClose={() => setGist(false)} />
         <DetailsSheet

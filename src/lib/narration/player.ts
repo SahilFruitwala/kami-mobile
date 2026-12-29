@@ -10,11 +10,13 @@ import { storage } from '@/lib/storage';
 
 import { resumeAt } from './format';
 import { narrationKeys } from './keys';
+import { dropPhoneAudio, phoneAudio, phoneAudioLink, savePhonePosition, setPhoneAccount } from './phone';
 
 /**
  * The app-wide narration player: one store and one audio player, so listening continues while the
  * reader moves around KAMI. The reader's Listen sheet and the mini player are both views over this
- * store. Mirrors web `src/lib/narration-player.ts` — keep in sync.
+ * store. Mirrors web `src/lib/narration-player.ts` — keep in sync, except for the phone's own voice,
+ * which only the app has.
  */
 
 const SAVE_EVERY_MS = 10_000;
@@ -39,8 +41,12 @@ export const trackOf = (item: { id: string; title: string; author: string; siteN
   heroImage: item.heroImage,
 });
 
+/** Made by the server, or on this phone by its own voice (`phone.ts`). */
+export type NarrationSource = 'server' | 'phone';
+
 type PlayerState = {
   articleId: string | null;
+  source: NarrationSource;
   /** `createdAt` of the loaded audio; a re-created narration reloads. */
   version: number | null;
   title: string;
@@ -56,7 +62,7 @@ type PlayerState = {
   last: string | null;
 };
 
-const IDLE = { articleId: null, version: null, title: '', playing: false, loading: false, time: 0, duration: 0 } satisfies Partial<PlayerState>;
+const IDLE = { articleId: null, source: 'server', version: null, title: '', playing: false, loading: false, time: 0, duration: 0 } satisfies Partial<PlayerState>;
 
 export const useNarrationStore = create<PlayerState>(() => ({ ...IDLE, error: null, last: null }));
 
@@ -66,6 +72,8 @@ const get = useNarrationStore.getState;
 let audio: AudioPlayer | null = null;
 let track: NarrationTrack | null = null;
 let account: string | null = null;
+/** What `last` was listened to in. */
+let lastSource: NarrationSource = 'server';
 /** Bumped whenever what is being loaded changes, so late answers are dropped. */
 let token = 0;
 /** Waiting for a link; the player still holds the old source, or none. */
@@ -104,10 +112,11 @@ function ensureAudio(): AudioPlayer {
 /* ---------- the listening place ---------- */
 
 function savePosition() {
-  const { articleId, version, time } = get();
+  const { articleId, source, version, time } = get();
   if (!articleId || !opened) return;
   savedAt = Date.now();
   const positionSeconds = Math.floor(time);
+  if (source === 'phone') return savePhonePosition(articleId, version ?? 0, positionSeconds);
   void narrationApi.savePosition(articleId, positionSeconds).catch(() => undefined);
   // The reader resumes from its cached copy when it opens again.
   queryClient.setQueryData<NarrationView | null>(narrationKeys.article(articleId), (v) => (v && v.createdAt === version ? { ...v, positionSeconds } : v));
@@ -119,16 +128,20 @@ export function saveOnLeave() {
 }
 
 function setLast(articleId: string | null) {
-  if (articleId === get().last) return;
+  const { last, source } = get();
+  if (articleId === last && (!articleId || source === lastSource)) return;
   if (!articleId) storage.removeItem(LAST_KEY);
-  else if (account) storage.setItem(LAST_KEY, JSON.stringify({ userId: account, articleId }));
-  else return;
+  else if (account) {
+    storage.setItem(LAST_KEY, JSON.stringify({ userId: account, articleId, source }));
+    lastSource = source;
+  } else return;
   set({ last: articleId });
 }
 
 function readLast(userId: string): string | null {
   try {
-    const saved = JSON.parse(storage.getItem(LAST_KEY) ?? 'null') as { userId?: unknown; articleId?: unknown } | null;
+    const saved = JSON.parse(storage.getItem(LAST_KEY) ?? 'null') as { userId?: unknown; articleId?: unknown; source?: unknown } | null;
+    lastSource = saved?.source === 'phone' ? 'phone' : 'server';
     return saved?.userId === userId && typeof saved.articleId === 'string' ? saved.articleId : null;
   } catch {
     return null;
@@ -141,6 +154,7 @@ export function setAccount(userId: string | null) {
   // Not saved: the session that could save it has ended, or is someone else's.
   stop();
   account = userId;
+  setPhoneAccount(userId);
   const last = userId ? readLast(userId) : null;
   if (!last) storage.removeItem(LAST_KEY);
   set({ last, error: null });
@@ -148,22 +162,27 @@ export function setAccount(userId: string | null) {
 
 /* ---------- controls ---------- */
 
+export type PlayableAudio = Pick<NarrationView, 'createdAt' | 'positionSeconds' | 'durationSeconds'>;
+
+/** A link to the audio. Only the server's expire. */
+const linkTo = async (articleId: string, source: NarrationSource) => (source === 'phone' ? phoneAudioLink(articleId) : narrationApi.audio(articleId));
+
 /** Play an article's finished audio from its saved place. Audio already loaded just carries on. */
-export async function load(next: NarrationTrack, view: Pick<NarrationView, 'createdAt' | 'positionSeconds' | 'durationSeconds'>): Promise<void> {
+export async function load(next: NarrationTrack, view: PlayableAudio, source: NarrationSource = 'server'): Promise<void> {
   const cur = get();
-  if (cur.articleId === next.articleId && cur.version === view.createdAt) return play();
+  if (cur.articleId === next.articleId && cur.source === source && cur.version === view.createdAt) return play();
   // Moving to another article keeps the place in the one being left. Re-created audio starts over.
-  if (cur.articleId && cur.articleId !== next.articleId) savePosition();
+  if (cur.articleId && (cur.articleId !== next.articleId || cur.source !== source)) savePosition();
   reset();
   const mine = token;
   track = next;
   resume = true;
   restoreAt = resumeAt(view.positionSeconds, view.durationSeconds);
-  set({ ...IDLE, articleId: next.articleId, version: view.createdAt, title: next.title, loading: true, time: restoreAt, duration: view.durationSeconds ?? 0, error: null });
+  set({ ...IDLE, articleId: next.articleId, source, version: view.createdAt, title: next.title, loading: true, time: restoreAt, duration: view.durationSeconds ?? 0, error: null });
   fetching = true;
   try {
     const [link] = await Promise.all([
-      narrationApi.audio(next.articleId),
+      linkTo(next.articleId, source),
       setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' }),
     ]);
     if (mine === token) setSource(link);
@@ -176,6 +195,12 @@ export async function load(next: NarrationTrack, view: Pick<NarrationView, 'crea
 
 /** Play the article's narration if it still has finished audio. False means open the reader instead. */
 export async function resumeArticle(next: NarrationTrack): Promise<boolean> {
+  if (lastSource === 'phone' && get().last === next.articleId) {
+    const audio = phoneAudio(next.articleId);
+    if (audio) await load(next, audio, 'phone');
+    else setLast(null);
+    return audio !== null;
+  }
   try {
     const view = await narrationApi.get(next.articleId);
     if (view?.state === 'ready') {
@@ -227,16 +252,23 @@ export function close() {
   stop();
 }
 
-/** The article or its audio was deleted: stop if it is the one loaded, and forget it. */
+/** The article was deleted: stop if it is the one loaded, and forget it. */
 export function forgetArticle(articleId: string) {
   if (get().articleId === articleId) stop();
   if (get().last === articleId) setLast(null);
+  dropPhoneAudio(articleId);
+}
+
+/** The article's server-made audio was deleted. The phone's own is untouched. */
+export function forgetAudio(articleId: string) {
+  if (get().articleId === articleId && get().source === 'server') stop();
+  if (get().last === articleId && lastSource === 'server') setLast(null);
 }
 
 /** The audio is being made again: the loaded copy is gone from the server, and so is its listening place. */
 export function dropReplaced(articleId: string, view: Pick<NarrationView, 'createdAt' | 'state'>) {
   const cur = get();
-  if (cur.articleId === articleId && (cur.version !== view.createdAt || view.state !== 'ready')) stop();
+  if (cur.articleId === articleId && cur.source === 'server' && (cur.version !== view.createdAt || view.state !== 'ready')) stop();
 }
 
 /* ---------- playback ---------- */
@@ -348,13 +380,13 @@ function showOnLockScreen(player: AudioPlayer) {
 
 /** Get a fresh link and carry on from the same place. Audio that still plays keeps playing until it arrives. */
 async function renew() {
-  const { articleId } = get();
+  const { articleId, source } = get();
   if (!articleId) return;
   const mine = ++token;
   renewing = fetching = true;
   if (!get().playing || failed) set({ loading: true });
   try {
-    const link = await narrationApi.audio(articleId);
+    const link = await linkTo(articleId, source);
     if (mine !== token) return;
     restoreAt = ended ? 0 : get().time;
     ended = false;

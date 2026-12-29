@@ -6,6 +6,7 @@ import { useAiStatus } from '@/hooks/use-ai';
 import { useAllowance } from '@/hooks/use-narration';
 import { useVoices } from '@/hooks/use-voices';
 import { SPEEDS, words } from '@/lib/narration/format';
+import { phoneAudioSupported } from '@/lib/narration/phone';
 import { NARRATION_VOICES } from '@/lib/narration/voices';
 import { capitalize } from '@/lib/format';
 import { FONT_SIZE, LINE_HEIGHTS, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
@@ -20,6 +21,16 @@ export default function ReaderSettingsScreen() {
   const { data: allowance } = useAllowance(narration);
   // A voice that was uninstalled falls back to the system default.
   const voice = voices?.some((v) => v.id === prefs.ttsVoice) ? prefs.ttsVoice! : '';
+  // One speed for everything the player plays.
+  const speed = (
+    <ControlRow title="Playback speed">
+      <Picker selectedValue={String(prefs.narrationSpeed)} onValueChange={(v) => setPrefs({ narrationSpeed: Number(v) })}>
+        {SPEEDS.map((n) => (
+          <Picker.Item key={n} label={`${n}×`} value={String(n)} />
+        ))}
+      </Picker>
+    </ControlRow>
+  );
 
   return (
     <GroupedList>
@@ -86,14 +97,20 @@ export default function ReaderSettingsScreen() {
       </Section>
 
       <Section title="Listening">
-        <InfoRow title="Read-aloud speed" value={`${prefs.ttsRate.toFixed(1)}×`} />
-        <Slider
-          value={prefs.ttsRate}
-          min={TTS_RATE.min}
-          max={TTS_RATE.max}
-          step={0.1}
-          onValueChange={(v) => setPrefs({ ttsRate: Math.round(v * 10) / 10 })}
-        />
+        {phoneAudioSupported ? (
+          speed
+        ) : (
+          <>
+            <InfoRow title="Read-aloud speed" value={`${prefs.ttsRate.toFixed(1)}×`} />
+            <Slider
+              value={prefs.ttsRate}
+              min={TTS_RATE.min}
+              max={TTS_RATE.max}
+              step={0.1}
+              onValueChange={(v) => setPrefs({ ttsRate: Math.round(v * 10) / 10 })}
+            />
+          </>
+        )}
         {voices?.length ? (
           <ControlRow title="Voice">
             <Picker selectedValue={voice} onValueChange={(id) => setPrefs({ ttsVoice: id || null })}>
@@ -118,13 +135,7 @@ export default function ReaderSettingsScreen() {
               ))}
             </Picker>
           </ControlRow>
-          <ControlRow title="Playback speed">
-            <Picker selectedValue={String(prefs.narrationSpeed)} onValueChange={(v) => setPrefs({ narrationSpeed: Number(v) })}>
-              {SPEEDS.map((n) => (
-                <Picker.Item key={n} label={`${n}×`} value={String(n)} />
-              ))}
-            </Picker>
-          </ControlRow>
+          {phoneAudioSupported ? null : speed}
           {allowance?.enabled ? <InfoRow title="Allowance left" value={`about ${words(allowance.available).toLocaleString()} words`} /> : null}
           <SectionFooter>
             <NoteText>Audio is made on KAMI’s server only when you ask for it from an article, and it syncs your place with the web.</NoteText>
