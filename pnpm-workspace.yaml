@@ -3,3 +3,4 @@ allowBuilds:
   browser-tabs-lock: false
   core-js: false
   '@parcel/watcher': false
+  msw: false
