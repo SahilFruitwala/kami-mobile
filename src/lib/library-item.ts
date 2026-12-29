@@ -3,7 +3,7 @@ import { HIGHLIGHT_NOTE_MAX, type Highlight, type LibraryItem } from '@/lib/api/
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
 
 /** The server's limits (web `src/lib/library-item.ts`, `src/lib/api/schemas/library.ts`): keep in sync. It refuses a write that is over one. */
-export const LIBRARY_LIMITS = { highlightText: 800, folders: 24, folderName: 32, opsPerPatch: 50 } as const;
+export const LIBRARY_LIMITS = { note: 2000, highlightText: 800, folders: 24, folderName: 32, opsPerPatch: 50 } as const;
 
 /** The article itself is there. A link the server kept without its page gets this sentence as its text. */
 export const hasText = (html: string) => !!html.trim() && !html.includes('Saved as a link.');

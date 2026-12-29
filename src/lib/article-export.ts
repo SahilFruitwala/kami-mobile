@@ -37,11 +37,12 @@ const exportsDir = () => new Directory(Paths.cache, 'article-exports');
 /** Android reports the share as done once an app is picked, while that app may still be reading the file. */
 const ANDROID_KEEP_MS = 2 * 60_000;
 
-function remove(target: File | Directory) {
+function remove(find: () => File | Directory) {
   try {
+    const target = find();
     if (target.exists) target.delete();
   } catch {
-    // It is in the cache, so the system can clear it.
+    // It is in the cache, so the system can clear it. (The web preview has no file system at all.)
   }
 }
 
@@ -50,8 +51,8 @@ let swept = false;
 export function sweepExports() {
   if (swept) return;
   swept = true;
-  remove(exportsDir());
-  remove(new Directory(Paths.cache, 'Print')); // where expo-print writes
+  remove(exportsDir);
+  remove(() => new Directory(Paths.cache, 'Print')); // where expo-print writes
 }
 
 /** Have `write` put a file under `name`, open the share sheet for it, then delete it. */
@@ -66,8 +67,8 @@ async function shareTemporary(name: string, type: { mimeType: string; UTI: strin
     await Sharing.shareAsync(file.uri, { ...type, dialogTitle: name });
     shared = true;
   } finally {
-    if (shared && process.env.EXPO_OS === 'android') setTimeout(() => remove(dir), ANDROID_KEEP_MS);
-    else remove(dir);
+    if (shared && process.env.EXPO_OS === 'android') setTimeout(() => remove(() => dir), ANDROID_KEEP_MS);
+    else remove(() => dir);
   }
 }
 
@@ -130,6 +131,6 @@ export async function sharePdf(article: PrintArticle) {
   try {
     await shareTemporary(exportFileName(article.title, 'pdf'), { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' }, (file) => printed.copy(file));
   } finally {
-    remove(printed);
+    remove(() => printed);
   }
 }

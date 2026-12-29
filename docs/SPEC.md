@@ -386,7 +386,7 @@ Typecheck, lint, tests green; no `console.error` noise in the happy path; works 
 
 ## 14. Post-v1 ideas (not scheduled)
 
-Home-screen widgets (recent/unread), iOS share extension with in-extension tag/folder picker, Kindle/EPUB export, push for feed digests (needs backend), journal when the web syncs it, tablet two-pane layouts, Apple Watch TTS controls, server-synced reading progress (needs an endpoint).
+Home-screen widgets (recent/unread), iOS share extension with in-extension tag/folder picker, push for feed digests (needs backend), journal when the web syncs it, tablet two-pane layouts, Apple Watch TTS controls, server-synced reading progress (needs an endpoint).
 
 ---
 

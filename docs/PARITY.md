@@ -93,3 +93,28 @@ Pushed screens: Reader, Shelf detail, Goal detail, Habit sheet. Modals: Add, She
 - **R1:** Compass timezone — engine takes `today` from the server snapshot; never use the device clock for day boundaries.
 - **R2:** Copied engine drifts from web. Mitigation: a header with the web commit hash and a CI note; consider extracting a shared package if a third client appears.
 - **R3:** Background audio needs `UIBackgroundModes: audio` (config plugin) → new dev build.
+
+## 7. Status against web `ad6a2c8` (2026-12-29)
+
+Everything below is on mobile now. None of it has been checked on a device yet.
+
+| Area | On mobile |
+|---|---|
+| Reader | Contents, focus mode, column width, Image/Text switch and "Read text from images", hero image, highlights list with Markdown copy, share, next article, review of the clean-up, Send to Kindle, EPUB, PDF |
+| Listening | Audio plays on outside the reader, mini player, Continue listening |
+| Library | Collections and Up Next, This week, today's habits, sort, search in notes and highlights, Unfiled and Unsorted, bulk save with folder, tags and a result per link |
+| Vault | Search, ink / tag / author / "With notes" filters, sort, edit in place, Markdown and CSV export |
+| Shelves | Places, Restaurants, shared shelves, wishlist pages, sorting, book covers |
+| Compass | Links from series and movies, review suggestions, milestone due dates, habit start dates |
+| Settings | Character portraits, Kindle address, duplicates, OPML and CSV export, imports from KAMI JSON, OPML, Pocket, Instapaper, Matter, Omnivore, Letterboxd, Goodreads and StoryGraph |
+
+**Left out on purpose:** Vault's River and Concept Web and the library's spine shelf (they need a large screen), and dragging to reorder a collection (up, down and to-top buttons instead).
+
+**Not on mobile yet:** one search box across everything, the reading streak and desk stats, and adding a highlight by hand ("Ink New Slip").
+
+**Rules for later changes**
+- Library writes: use `transaction()` from `src/lib/db/index.ts`, never `withTransactionAsync`. A write being sent is never merged into.
+- A queued `item.upsert` goes through `POST /api/library/save`, so saving a link offline can't overwrite an article the server already has.
+- In Settings, `Section` must be a direct child of `GroupedList`; Android lays anything else out as a row.
+- A new modal route goes in `HIDDEN` in `src/lib/narration/placement.ts`, or the mini player shows over it.
+- `expo-print` is a native module: builds made before it need rebuilding.

@@ -13,6 +13,7 @@ import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useFolders } from '@/hooks/use-library';
 import type { LocalItem } from '@/lib/db/items';
+import { LIBRARY_LIMITS } from '@/lib/library-item';
 import { addTag, removeTag, setArchived, setFolder, setNote } from '@/lib/library-actions';
 
 type Props = {
@@ -98,7 +99,7 @@ function Details({ item, onClose, onDelete, onHighlights }: Omit<Props, 'visible
         </ChipRow>
       ) : null}
       <ArticleCollections articleId={item.id} />
-      <Field placeholder="Note on this article" value={note} onChangeText={setDraftNote} multiline />
+      <Field placeholder="Note on this article" value={note} onChangeText={setDraftNote} maxLength={LIBRARY_LIMITS.note} multiline />
       <Button
         label="Save note"
         onPress={() => {

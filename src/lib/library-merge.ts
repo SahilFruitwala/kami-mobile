@@ -5,14 +5,12 @@ import { deleteItemsLocal, listItems, patchItemsLocal, type ItemSummary } from '
 import { enqueueAll } from '@/lib/db/outbox';
 import { MAX_HIGHLIGHTS, MAX_TAGS } from '@/lib/item-ops';
 import { findDuplicateGroups } from '@/lib/library-file';
-import { cutHighlight } from '@/lib/library-item';
+import { LIBRARY_LIMITS, cutHighlight } from '@/lib/library-item';
 import { normalizeTag } from '@/lib/links';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /** Finding and merging duplicate articles (web: Settings → Data → Possible duplicates). */
 
-// Web `LIBRARY_LIMITS`: the server refuses a patch that is over them.
-const NOTE_MAX = 2000;
 
 /** The whole library without article bodies, newest first. */
 export async function listLibrary(): Promise<ItemSummary[]> {
@@ -86,7 +84,7 @@ export function planMerge(group: readonly ItemSummary[]): MergePlan | null {
       .map(cutHighlight);
   }
   if (drops.some((d) => d.favorited)) patch.favorited = true;
-  if (all.note && drops.some((d) => d.note === all.note)) patch.note = all.note.slice(0, NOTE_MAX);
+  if (all.note && drops.some((d) => d.note === all.note)) patch.note = all.note.slice(0, LIBRARY_LIMITS.note);
   if (all.folderId && drops.some((d) => d.folderId === all.folderId)) patch.folderId = all.folderId;
 
   return {

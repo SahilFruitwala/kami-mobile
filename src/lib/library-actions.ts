@@ -235,7 +235,7 @@ export const setArchived = (ids: string[], archived: boolean) => commitScalar(id
 
 export const setFavorited = (ids: string[], favorited: boolean) => commitScalar(ids, { favorited });
 
-export const setNote = (id: string, note: string) => commitScalar([id], { note });
+export const setNote = (id: string, note: string) => commitScalar([id], { note: note.slice(0, LIBRARY_LIMITS.note) });
 
 export const setFolder = (id: string, folderId: string | null) => commitScalar([id], { folderId });
 
