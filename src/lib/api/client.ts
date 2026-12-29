@@ -138,10 +138,19 @@ export const seg = (value: string | number) => encodeURIComponent(String(value))
 
 export const http = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>('GET', path, { query, signal }),
-  post: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => request<T>('POST', path, { body, signal }),
+  post: <T>(path: string, body: unknown = {}, signal?: AbortSignal, timeoutMs?: number) => request<T>('POST', path, { body, signal, timeoutMs }),
   put: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => request<T>('PUT', path, { body, signal }),
   patch: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => request<T>('PATCH', path, { body, signal }),
   delete: <T>(path: string, signal?: AbortSignal) => request<T>('DELETE', path, { signal }),
+  /** GET a file into memory. Same auth, 401 retry and error mapping as every other call. */
+  bytes: async (path: string, accept: string, timeoutMs?: number): Promise<Uint8Array> => {
+    const res = await send('GET', path, { accept, timeoutMs });
+    try {
+      return new Uint8Array(await res.arrayBuffer());
+    } catch {
+      throw new NetworkError(); // the connection dropped part-way
+    }
+  },
   /**
    * POST and hand back the open response for the caller to read (server-sent events). Same auth,
    * 401 retry and error mapping as every other call; no timeout — cancel through `signal`.

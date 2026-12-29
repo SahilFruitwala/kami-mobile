@@ -3,16 +3,18 @@ import { Picker, Switch } from '@expo/ui';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Alert } from 'react-native';
 
 import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { dataSection } from '@/components/settings/data-section';
+import { kindleSection } from '@/components/settings/kindle-section';
 import { showToast } from '@/components/toast';
 import { Screen } from '@/components/ui';
 import { useCompass, useSetWeekStart } from '@/hooks/use-compass';
 import { organizeLibrary, useAiStatus } from '@/hooks/use-ai';
+import { useKindle } from '@/hooks/use-kindle';
 import { useAllowance } from '@/hooks/use-narration';
 import { NARRATION_VOICES, isNarrationVoice } from '@/lib/narration/voices';
 import { words } from '@/lib/narration/format';
@@ -39,7 +41,23 @@ function formatBytes(chars: number) {
   return `${(chars / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Sections that need the server's answer first; null when it has that feature off. */
+type ServerSections = Record<'organize' | 'listening' | 'kindle' | 'compass', ReactElement | null>;
+
 export default function SettingsScreen() {
+  return serverReady ? <ServerSettings /> : <SettingsList />;
+}
+
+/** `Section`s must be direct children of the list, so these are built by hooks here instead of mounted in it. */
+function ServerSettings() {
+  const organize = useAutoOrganizeSection();
+  const listening = useListeningSection();
+  const kindle = kindleSection(useKindle().data);
+  const compass = useCompassSection();
+  return <SettingsList server={{ organize, listening, kindle, compass }} />;
+}
+
+function SettingsList({ server }: { server?: ServerSections }) {
   const prefs = usePrefs((s) => s.prefs);
   const { setPrefs } = usePrefs.getState();
   const { data: stats } = useStorageStats();
@@ -102,8 +120,9 @@ export default function SettingsScreen() {
         </SectionFooter>
       </Section>
 
-      {serverReady ? <AutoOrganizeSection /> : null}
-      {serverReady ? <ListeningSection /> : null}
+      {server?.organize}
+      {server?.listening}
+      {server?.kindle}
 
       <Section title="Capture">
         <SectionFooter>
@@ -125,7 +144,7 @@ export default function SettingsScreen() {
         </SectionFooter>
       </Section>
 
-      {serverReady ? <CompassSection /> : null}
+      {server?.compass}
 
       {serverReady ? dataSection() : null}
 
@@ -157,7 +176,7 @@ export default function SettingsScreen() {
 }
 
 /** Compass: the week starts on Monday or Sunday (saved on the account, shared with the web app). */
-function CompassSection() {
+function useCompassSection() {
   const { data } = useCompass();
   const setWeekStart = useSetWeekStart();
   if (!data) return null;
@@ -269,7 +288,7 @@ function ImageCacheRows() {
 }
 
 /** Auto-organize with AI: tags and a folder for articles that have neither. Hidden when AI is off. */
-function AutoOrganizeSection() {
+function useAutoOrganizeSection() {
   const ai = useAiStatus();
   const auto = usePrefs((s) => s.prefs.autoOrganize);
   const { data: waiting } = useUnfiledCount();
@@ -306,7 +325,7 @@ function AutoOrganizeSection() {
 const ENTRY_LABEL = { grant: 'Added', reserve: 'Narration', release: 'Returned' } as const;
 
 /** Narration voice and allowance (web Settings → Listening). Hidden when narration isn't set up on the server. */
-function ListeningSection() {
+function useListeningSection() {
   const ai = useAiStatus();
   const { data } = useAllowance(ai.narration);
   const voice = usePrefs((s) => s.prefs.narrationVoice);
