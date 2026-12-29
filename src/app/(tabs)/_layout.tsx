@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 
 import { NamePrompt } from '@/components/name-prompt';
+import { PendingInvite } from '@/components/shelves/pending-invite';
 import { useAutoOrganize } from '@/hooks/use-ai';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -31,6 +32,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('settings-outline') }} />
       </Tabs>
       <NamePrompt />
+      <PendingInvite />
     </>
   );
 }

@@ -11,6 +11,8 @@ import { BookEditSheet } from '@/components/shelves/book-edit';
 import { BookProgress } from '@/components/shelves/book-progress';
 import { EpisodeTracker } from '@/components/shelves/episode-tracker';
 import { PlaceEditSheet } from '@/components/shelves/place-edit';
+import { SharedCover } from '@/components/shelves/shared-cover';
+import { SharedItemNote } from '@/components/shelves/shared-shelf-parts';
 import { FloatingLinkNotices, ShelfHabitLinks } from '@/components/shelves/shelf-habit-links';
 import { WatchWhere } from '@/components/shelves/watch-where';
 import { ThemedText } from '@/components/themed-text';
@@ -35,7 +37,8 @@ const META: Record<DetailTab, { label: string; eyebrow: string }> = {
 
 /** Full page for one movie, series, book, place or restaurant — the mobile twin of web `/shelves/<kind>/<id>`. */
 export default function ShelfDetailScreen() {
-  const { kind, id } = useLocalSearchParams<{ kind: string; id: string }>();
+  // `shelf` is there when it was opened from a shared shelf.
+  const { kind, id, shelf } = useLocalSearchParams<{ kind: string; id: string; shelf?: string }>();
   const theme = useTheme();
   const tab = tabFromSegment(kind);
   const meta = tab && hasDetail(tab) ? META[tab] : null;
@@ -53,20 +56,26 @@ export default function ShelfDetailScreen() {
       </View>
       <RequireServer what="Shelves">
         {tab && meta && hasDetail(tab) ? (
-          <Loader tab={tab} id={id} eyebrow={meta.eyebrow} onRemoved={back} />
+          <Loader tab={tab} id={id} fromShared={!!shelf} label={meta.label} eyebrow={meta.eyebrow} onRemoved={back} />
         ) : (
           <Empty icon="albums-outline" title="Not on your shelf" hint="The link is wrong." />
         )}
       </RequireServer>
-      {tab === 'tv' ? <FloatingLinkNotices id={id} /> : null}
     </SafeAreaView>
   );
 }
 
-function Loader({ tab, id, eyebrow, onRemoved }: { tab: DetailTab; id: string; eyebrow: string; onRemoved: () => void }) {
+type LoaderProps = { tab: DetailTab; id: string; fromShared: boolean; label: string; eyebrow: string; onRemoved: () => void };
+
+function Loader({ tab, id, fromShared, label, eyebrow, onRemoved }: LoaderProps) {
   const query = useShelfDetail(tab, id);
+  const [pulling, setPulling] = useState(false);
+  const refresh = () => {
+    setPulling(true);
+    void query.refetch().finally(() => setPulling(false));
+  };
   if (query.isPending) return <Empty icon="hourglass-outline" title="Loading…" />;
-  if (query.error) {
+  if (query.error && !query.data) {
     return (
       <View style={styles.flex}>
         <Empty icon="cloud-offline-outline" title="Could not load this item" hint={describeError(query.error)} />
@@ -76,9 +85,15 @@ function Loader({ tab, id, eyebrow, onRemoved }: { tab: DetailTab; id: string; e
   }
   const detail = query.data;
   if (!detail || detail.type === 'wishlist') {
-    return <Empty icon="albums-outline" title="Not on your shelf" hint={`This ${tab === 'tv' ? 'series' : tab} was removed, or the link is wrong.`} />;
+    const why = fromShared ? 'the shelf isn’t shared with you any more' : 'the link is wrong';
+    return (
+      <View style={styles.flex}>
+        <Empty icon="albums-outline" title="Not on your shelf" hint={`This ${tab === 'tv' ? 'series' : tab} was removed, or ${why}.`} />
+        <Button label={`Back to ${label.toLowerCase()}`} kind="plain" onPress={onRemoved} style={styles.retry} />
+      </View>
+    );
   }
-  return <Detail detail={detail} eyebrow={eyebrow} refreshing={query.isRefetching} onRefresh={() => void query.refetch()} onRemoved={onRemoved} />;
+  return <Detail detail={detail} eyebrow={eyebrow} refreshing={pulling} onRefresh={refresh} onRemoved={onRemoved} />;
 }
 
 function Detail({
@@ -97,7 +112,8 @@ function Detail({
   const theme = useTheme();
   const { item } = detail;
   const tab = detail.type;
-  const actions = useShelfItemActions(tab);
+  const shelf = detail.shelf ?? null;
+  const actions = useShelfItemActions(tab, shelf?.name);
   const [editing, setEditing] = useState(false);
   const target = { id: item.id, title: item.title, status: item.status, episodesWatched: detail.type === 'tv' ? detail.item.episodesWatched : null };
   const { labels } = actions;
@@ -116,146 +132,152 @@ function Detail({
   const statusColor = isDone ? theme.accent : isDropped ? theme.textSecondary : theme.success;
 
   return (
-    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-      <View style={styles.column}>
-        <View style={styles.coverWrap}>
-          <Cover item={item} width={140} dimmed={isDropped} />
-          {isDone ? (
-            <View style={[styles.hanko, { backgroundColor: theme.accent }]} accessibilityLabel={labels.done}>
-              <Ionicons name="checkmark" size={18} color={theme.onAccent} />
-            </View>
-          ) : null}
-        </View>
-
-        <View style={styles.header}>
-          <ThemedText type="caption" themeColor="textSecondary" style={styles.eyebrow}>
-            {eyebrow.toUpperCase()} ·{' '}
-            <ThemedText type="caption" style={{ color: statusColor }}>
-              {statusText(tab, item.status).toUpperCase()}
-            </ThemedText>
-          </ThemedText>
-          <ThemedText type="title">{item.title}</ThemedText>
-          {byline ? (
-            <ThemedText type="serif" themeColor="textSecondary" style={styles.byline}>
-              {byline}
-            </ThemedText>
-          ) : null}
-          {genres.length ? (
-            <View style={styles.wrap}>
-              {genres.map((g) => (
-                <View key={g} style={[styles.tag, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-                  <ThemedText type="caption">{g}</ThemedText>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </View>
-
-        <View style={styles.wrap}>
-          {isDropped ? (
-            <Button
-              icon="refresh"
-              label={place ? labels.toTry : tab === 'book' ? 'Resume reading' : 'Resume watching'}
-              disabled={busy}
-              onPress={() => actions.setAbandoned(target, false)}
-            />
-          ) : (
-            <>
-              {!isDone && !isActive && tab === 'book' ? (
-                <Button icon="book-outline" kind="plain" label="Start reading" disabled={busy} onPress={() => actions.startReading(target)} />
-              ) : null}
-              {isDone || isActive ? (
-                <Button
-                  kind="plain"
-                  label={isActive && tab === 'tv' ? 'Clear progress' : labels.markTry}
-                  disabled={busy}
-                  onPress={() => actions.setDone(target, false)}
-                />
-              ) : null}
-              {isDone ? null : <Button icon="checkmark" label={labels.markDone} disabled={busy} onPress={() => actions.setDone(target, true)} />}
-            </>
-          )}
-          {maps ? <Button icon="map-outline" kind="plain" label="Open in Maps" onPress={() => void openMaps(maps)} /> : null}
-          {link ? <Button icon="open-outline" kind="plain" label="Open reference" onPress={() => WebBrowser.openBrowserAsync(link)} /> : null}
-          {!isDone && !isDropped && tab !== 'movie' ? (
-            <Button
-              icon="remove-circle-outline"
-              kind="plain"
-              label={place ? 'Skip it' : tab === 'book' ? 'Pause book' : 'Drop series'}
-              disabled={busy}
-              onPress={() => actions.setAbandoned(target, true)}
-            />
-          ) : null}
-          {detail.type === 'book' || place ? <Button icon="create-outline" kind="plain" label="Edit details" onPress={() => setEditing(true)} /> : null}
-          <Button icon="trash-outline" kind="danger" label="Remove" disabled={busy} onPress={() => actions.remove(target, onRemoved)} />
-        </View>
-
-        {place?.item.address ? (
-          <Section title="Address">
-            <ThemedText type="serif" selectable style={styles.overview}>
-              {place.item.address}
-            </ThemedText>
-          </Section>
-        ) : null}
-
-        {overview ? (
-          <ThemedText type="serif" style={[styles.overview, { color: theme.text }]}>
-            {overview}
-          </ThemedText>
-        ) : null}
-
-        {(detail.type === 'movie' || detail.type === 'tv') && detail.item.tmdbId != null ? (
-          <Section title="Where to watch">
-            <WatchWhere tmdbId={String(detail.item.tmdbId)} kind={detail.type} />
-          </Section>
-        ) : null}
-
-        {item.notes ? (
-          <View style={[styles.marginalia, { backgroundColor: theme.backgroundElement, borderLeftColor: theme.accent + '66' }]}>
-            <ThemedText type="caption" themeColor="textSecondary">
-              MARGINALIA
-            </ThemedText>
-            <ThemedText type="serif" style={styles.note}>
-              {item.notes}
-            </ThemedText>
+    <>
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        <View style={styles.column}>
+          <View style={styles.coverWrap}>
+            {shelf ? <SharedCover item={item} width={140} dimmed={isDropped} /> : <Cover item={item} width={140} dimmed={isDropped} />}
+            {isDone ? (
+              <View style={[styles.hanko, { backgroundColor: theme.accent }]} accessibilityLabel={labels.done}>
+                <Ionicons name="checkmark" size={18} color={theme.onAccent} />
+              </View>
+            ) : null}
           </View>
-        ) : null}
 
-        {detail.type === 'book' ? (
-          <>
-            <BookProgress key={`${detail.item.id}:${detail.item.progressPercent}:${detail.item.currentPage}:${detail.item.pageCount}`} book={detail.item} />
-          </>
-        ) : null}
+          <View style={styles.header}>
+            <ThemedText type="caption" themeColor="textSecondary" style={styles.eyebrow}>
+              {eyebrow.toUpperCase()} ·{' '}
+              <ThemedText type="caption" style={{ color: statusColor }}>
+                {statusText(tab, item.status).toUpperCase()}
+              </ThemedText>
+            </ThemedText>
+            <ThemedText type="title">{item.title}</ThemedText>
+            {byline ? (
+              <ThemedText type="serif" themeColor="textSecondary" style={styles.byline}>
+                {byline}
+              </ThemedText>
+            ) : null}
+            {genres.length ? (
+              <View style={styles.wrap}>
+                {genres.map((g) => (
+                  <View key={g} style={[styles.tag, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+                    <ThemedText type="caption">{g}</ThemedText>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {shelf ? <SharedItemNote shelf={shelf} /> : null}
+          </View>
 
-        {detail.type === 'tv' ? (
-          <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-            <View style={styles.cardHead}>
+          <View style={styles.wrap}>
+            {isDropped ? (
+              <Button
+                icon="refresh"
+                label={place ? labels.toTry : tab === 'book' ? 'Resume reading' : 'Resume watching'}
+                disabled={busy}
+                onPress={() => actions.setAbandoned(target, false)}
+              />
+            ) : (
+              <>
+                {!isDone && !isActive && tab === 'book' ? (
+                  <Button icon="book-outline" kind="plain" label="Start reading" disabled={busy} onPress={() => actions.startReading(target)} />
+                ) : null}
+                {isDone || isActive ? (
+                  <Button
+                    kind="plain"
+                    label={isActive && tab === 'tv' ? 'Clear progress' : labels.markTry}
+                    disabled={busy}
+                    onPress={() => actions.setDone(target, false)}
+                  />
+                ) : null}
+                {isDone ? null : <Button icon="checkmark" label={labels.markDone} disabled={busy} onPress={() => actions.setDone(target, true)} />}
+              </>
+            )}
+            {maps ? <Button icon="map-outline" kind="plain" label="Open in Maps" onPress={() => void openMaps(maps)} /> : null}
+            {link ? <Button icon="open-outline" kind="plain" label="Open reference" onPress={() => WebBrowser.openBrowserAsync(link)} /> : null}
+            {!isDone && !isDropped && tab !== 'movie' ? (
+              <Button
+                icon="remove-circle-outline"
+                kind="plain"
+                label={place ? 'Skip it' : tab === 'book' ? 'Pause book' : 'Drop series'}
+                disabled={busy}
+                onPress={() => actions.setAbandoned(target, true)}
+              />
+            ) : null}
+            {detail.type === 'book' || place ? <Button icon="create-outline" kind="plain" label="Edit details" onPress={() => setEditing(true)} /> : null}
+            <Button icon="trash-outline" kind="danger" label="Remove" disabled={busy} onPress={() => actions.remove(target, onRemoved)} />
+          </View>
+
+          {place?.item.address ? (
+            <Section title="Address">
+              <ThemedText type="serif" selectable style={styles.overview}>
+                {place.item.address}
+              </ThemedText>
+            </Section>
+          ) : null}
+
+          {overview ? (
+            <ThemedText type="serif" style={[styles.overview, { color: theme.text }]}>
+              {overview}
+            </ThemedText>
+          ) : null}
+
+          {(detail.type === 'movie' || detail.type === 'tv') && detail.item.tmdbId != null ? (
+            <Section title="Where to watch">
+              <WatchWhere tmdbId={String(detail.item.tmdbId)} kind={detail.type} />
+            </Section>
+          ) : null}
+
+          {item.notes ? (
+            <View style={[styles.marginalia, { backgroundColor: theme.backgroundElement, borderLeftColor: theme.accent + '66' }]}>
               <ThemedText type="caption" themeColor="textSecondary">
-                EPISODES
+                MARGINALIA
               </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {detail.item.episodesWatched}
-                {detail.item.totalEpisodes ? ` / ${detail.item.totalEpisodes}` : ''} watched
-                {detail.item.lastEpisode ? ` · Last ${detail.item.lastEpisode}` : ''}
+              <ThemedText type="serif" style={styles.note}>
+                {item.notes}
               </ThemedText>
             </View>
-            <EpisodeTracker id={detail.item.id} />
-          </View>
-        ) : null}
+          ) : null}
 
-        {/* Someone else's tick must never move your habits, so things on a shared shelf can't be linked. */}
-        {detail.type === 'place' || detail.type === 'restaurant' || ('shelf' in detail && detail.shelf) ? null : <ShelfHabitLinks type={detail.type} id={detail.item.id} />}
+          {detail.type === 'book' ? (
+            <BookProgress
+              key={`${detail.item.id}:${detail.item.progressPercent}:${detail.item.currentPage}:${detail.item.pageCount}`}
+              book={detail.item}
+              shared={shelf != null}
+            />
+          ) : null}
 
-        {added || (finished && isDone) ? (
-          <View style={[styles.dates, { borderTopColor: theme.border }]}>
-            {added ? <DateCell label="Added" value={added} /> : null}
-            {finished && isDone ? <DateCell label={labels.done} value={finished} /> : null}
-          </View>
-        ) : null}
-      </View>
-      {detail.type === 'book' ? <BookEditSheet visible={editing} book={detail.item} onClose={() => setEditing(false)} /> : null}
-      {place ? <PlaceEditSheet visible={editing} detail={place} onClose={() => setEditing(false)} /> : null}
-    </ScrollView>
+          {detail.type === 'tv' ? (
+            <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+              <View style={styles.cardHead}>
+                <ThemedText type="caption" themeColor="textSecondary">
+                  EPISODES
+                </ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {detail.item.episodesWatched}
+                  {detail.item.totalEpisodes ? ` / ${detail.item.totalEpisodes}` : ''} watched
+                  {detail.item.lastEpisode ? ` · Last ${detail.item.lastEpisode}` : ''}
+                </ThemedText>
+              </View>
+              <EpisodeTracker id={detail.item.id} sharedShelf={shelf?.name} />
+            </View>
+          ) : null}
+
+          {/* Someone else's tick must never move your habits, so things on a shared shelf can't be linked. */}
+          {shelf || detail.type === 'place' || detail.type === 'restaurant' ? null : <ShelfHabitLinks type={detail.type} id={detail.item.id} />}
+
+          {added || (finished && isDone) ? (
+            <View style={[styles.dates, { borderTopColor: theme.border }]}>
+              {added ? <DateCell label="Added" value={added} /> : null}
+              {finished && isDone ? <DateCell label={labels.done} value={finished} /> : null}
+            </View>
+          ) : null}
+        </View>
+        {detail.type === 'book' ? <BookEditSheet visible={editing} book={detail.item} onClose={() => setEditing(false)} /> : null}
+        {place ? <PlaceEditSheet visible={editing} detail={place} onClose={() => setEditing(false)} /> : null}
+      </ScrollView>
+      {tab === 'tv' && !shelf ? <FloatingLinkNotices id={item.id} /> : null}
+    </>
   );
 }
 

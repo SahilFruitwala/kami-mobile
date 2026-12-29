@@ -86,6 +86,8 @@ function RootNavigator() {
         <Stack.Screen name="article/[id]" />
         <Stack.Screen name="shelves/[kind]/[id]" />
         <Stack.Screen name="shelves/add" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="shelves/join" options={{ ...pushed, title: '' }} />
+        <Stack.Screen name="shelves/shared/[id]" options={{ ...pushed, title: 'Shared shelf' }} />
         <Stack.Screen name="add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings/name" options={{ ...pushed, title: 'Display name' }} />
         <Stack.Screen name="settings/avatar" options={{ ...pushed, title: 'Character' }} />

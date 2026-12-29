@@ -3,6 +3,7 @@
  * Mirrors `../kami/src/lib/api/types.ts`, `src/lib/store.ts` and `src/lib/article-types.ts` — keep in sync.
  */
 import type { Collection } from '@/lib/collections';
+import type { ItemShelf } from '@/lib/shelf-sharing';
 
 export type HighlightColorId = 'vermilion' | 'bamboo' | 'sumi';
 export const HIGHLIGHT_NOTE_MAX = 1000;
@@ -207,12 +208,16 @@ export type RestaurantRow = PlaceRow & { cuisine: string | null };
 export type PlaceDetail = { type: 'place'; item: PlaceRow } | { type: 'restaurant'; item: RestaurantRow };
 
 /** `GET /api/shelves/:type/:id` (web `ShelfDetail`). */
-export type ShelfDetail =
+export type ShelfDetail = {
+  /** The shared shelf it is on; null on a personal one, missing from servers before shared shelves. */
+  shelf?: ItemShelf | null;
+} & (
   | { type: 'movie'; item: MovieRow; genres: string[] }
   | { type: 'tv'; item: ShowRow; genres: string[]; episodesTicked: number }
   | { type: 'book'; item: BookRow; genres: string[] }
   | { type: 'wishlist'; item: WishlistRow }
-  | PlaceDetail;
+  | PlaceDetail
+);
 
 export type ShelfDuplicate = { id: string; title: string; status: string };
 
