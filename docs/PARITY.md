@@ -43,7 +43,7 @@ Applying that:
 | Compass: quarter planning, retro, weekly review, year view | Phase 3, simplified forms | Long-form writing; fine on a phone but not first |
 | Gist (summary) in the reader | **Yes** | Natural reader action; one GET/POST |
 | Tidy + restore Original | **Yes** (status + restore + "Retry clean-up") | Needed or the local copy silently diverges from the server's |
-| Narration (server audio) | **Yes** — replaces on-device TTS when enabled | Better voice, lock-screen, position syncs with web; keep `expo-speech` as the fallback when narration isn't set up / no allowance |
+| Narration (server audio) | **Yes** — replaces on-device TTS when enabled | Better voice, lock-screen, position syncs with web. The phone's own voice stays beside it, free and offline: `modules/phone-voice` saves its speech to a file and the same player plays it (`expo-speech` reads out loud where the module is missing) |
 | Auto-tag, auto-organise | Yes, as menu actions | Small API calls; organise is a batch loop |
 | Reading → Compass links | Yes, the "Yes/Undo" prompt after progress updates | Falls out of the book-progress response |
 | Shelves parity (Paused, provider filter, book edit, duplicates) | Yes | Small deltas on existing screens |

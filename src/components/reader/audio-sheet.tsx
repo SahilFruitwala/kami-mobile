@@ -6,36 +6,50 @@ import { Button, Chip, ChipRow, Notice, ProgressBar, Sheet } from '@/components/
 import { Spacing } from '@/constants/theme';
 import { useAllowance, type NarrationHandle } from '@/hooks/use-narration';
 import { useNarrationPlayer } from '@/hooks/use-narration-player';
+import type { PhoneVoiceHandle } from '@/hooks/use-phone-voice';
 import { useTheme } from '@/hooks/use-theme';
 import { askAiConsent } from '@/lib/ai-consent';
-import { ACTIVE_NARRATION, type NarrationView } from '@/lib/api/narration';
+import { ACTIVE_NARRATION } from '@/lib/api/narration';
 import { SPEEDS, clock, progressLabel, refusalCopy, words } from '@/lib/narration/format';
-import type { NarrationTrack } from '@/lib/narration/player';
+import type { NarrationSource, NarrationTrack, PlayableAudio } from '@/lib/narration/player';
 import { NARRATION_VOICES, voiceName, type NarrationVoiceId } from '@/lib/narration/voices';
 import { usePrefs } from '@/lib/prefs';
+
+type Phone = Pick<PhoneVoiceHandle, 'supported' | 'audio' | 'progress' | 'otherVoice' | 'cancel'> & {
+  listen: () => void;
+  remake: () => void;
+  /** Where its audio can't be saved, the article is read out loud directly. */
+  aloud: { speaking: boolean; toggle: () => void };
+};
 
 type Props = {
   visible: boolean;
   onClose: () => void;
-  narration: NarrationHandle;
+  /** Server-made audio; null when the account has none. */
+  narration: NarrationHandle | null;
   track: NarrationTrack;
-  /** Read with the phone's own voice instead (works offline, costs nothing). */
-  deviceVoice: { speaking: boolean; toggle: () => void };
+  /** The phone's own voice (works offline, costs nothing). */
+  phone: Phone;
 };
 
 /**
  * Listen to the article. With narration set up on the server: create audio in a chosen voice, follow
- * its progress, then play it (speed, skip, lock screen). Always offers the phone's own voice.
+ * its progress, then play it (speed, skip, lock screen). Always offers the phone's own voice, in the same player.
  */
-export function AudioSheet({ visible, onClose, narration, track, deviceVoice }: Props) {
+export function AudioSheet({ visible, onClose, narration, track, phone }: Props) {
   return (
     <Sheet visible={visible} onClose={onClose} title="Listen">
-      {visible ? <Audio narration={narration} track={track} deviceVoice={deviceVoice} /> : null}
+      {visible ? (
+        <View style={styles.stack}>
+          {narration ? <ServerAudio narration={narration} track={track} /> : null}
+          <PhoneAudio phone={phone} track={track} titled={narration !== null} />
+        </View>
+      ) : null}
     </Sheet>
   );
 }
 
-function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClose'>) {
+function ServerAudio({ narration, track }: { narration: NarrationHandle; track: NarrationTrack }) {
   const prefs = usePrefs((s) => s.prefs);
   const setPrefs = usePrefs((s) => s.setPrefs);
   const { view, loading, start, remove, refusal, clearRefusal } = narration;
@@ -98,7 +112,7 @@ function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClo
       ) : (
         <>
           {view.stale ? <Notice icon="refresh-outline" text="The text changed since this audio was made." /> : null}
-          <Player track={track} view={view} speed={prefs.narrationSpeed} onSpeed={(n) => setPrefs({ narrationSpeed: n })} />
+          <Player track={track} view={view} source="server" />
           {view.stale ? <Button label="Re-create audio" kind="plain" icon="refresh-outline" disabled={start.isPending} onPress={() => void resume()} /> : null}
           <ThemedText type="smallBold">Voice</ThemedText>
           <VoiceChoices value={voice} onChange={(v) => setPrefs({ narrationVoice: v })} current={view.voice} />
@@ -106,14 +120,37 @@ function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClo
           <Button label="Delete audio" kind="danger" onPress={confirmDelete} />
         </>
       )}
-
-      <Button
-        label={deviceVoice.speaking ? 'Stop phone voice' : "Read with this phone's voice"}
-        kind="plain"
-        icon={deviceVoice.speaking ? 'stop-circle-outline' : 'headset-outline'}
-        onPress={deviceVoice.toggle}
-      />
     </View>
+  );
+}
+
+function PhoneAudio({ phone, track, titled }: { phone: Phone; track: NarrationTrack; titled: boolean }) {
+  const { supported, audio, progress, aloud } = phone;
+  if (!supported) {
+    return (
+      <Button
+        label={aloud.speaking ? 'Stop phone voice' : "Read with this phone's voice"}
+        kind="plain"
+        icon={aloud.speaking ? 'stop-circle-outline' : 'headset-outline'}
+        onPress={aloud.toggle}
+      />
+    );
+  }
+  if (progress !== null) {
+    return (
+      <>
+        <Notice icon="hourglass-outline" text={`Getting this phone's voice ready… ${Math.round(progress * 100)}%`} />
+        <Button label="Cancel" kind="plain" onPress={phone.cancel} />
+      </>
+    );
+  }
+  if (!audio) return <Button label="Listen with this phone's voice" kind="plain" icon="headset-outline" onPress={phone.listen} />;
+  return (
+    <>
+      {titled ? <ThemedText type="smallBold">This phone’s voice</ThemedText> : null}
+      <Player track={track} view={audio} source="phone" />
+      {phone.otherVoice ? <Button label="Use the voice picked in Settings" kind="plain" icon="refresh-outline" onPress={phone.remake} /> : null}
+    </>
   );
 }
 
@@ -127,11 +164,12 @@ function VoiceChoices({ value, onChange, current }: { value: NarrationVoiceId; o
   );
 }
 
-type PlayerProps = { track: NarrationTrack; view: NarrationView; speed: number; onSpeed: (n: number) => void };
+type PlayerProps = { track: NarrationTrack; view: PlayableAudio; source: NarrationSource };
 
-function Player({ track, view, speed, onSpeed }: PlayerProps) {
+function Player({ track, view, source }: PlayerProps) {
   const theme = useTheme();
-  const player = useNarrationPlayer(track, view);
+  const speed = usePrefs((s) => s.prefs.narrationSpeed);
+  const player = useNarrationPlayer(track, view, source);
   const { mine, playing, loading, time, duration } = player;
   const waiting = loading && !playing;
   const canSkip = mine && !loading;
@@ -162,7 +200,7 @@ function Player({ track, view, speed, onSpeed }: PlayerProps) {
       {player.error ? <Notice icon="alert-circle-outline" text={player.error} /> : null}
       <ChipRow flush>
         {SPEEDS.map((s) => (
-          <Chip key={s} label={`${s}×`} selected={speed === s} onPress={() => onSpeed(s)} />
+          <Chip key={s} label={`${s}×`} selected={speed === s} onPress={() => usePrefs.getState().setPrefs({ narrationSpeed: s })} />
         ))}
       </ChipRow>
     </View>

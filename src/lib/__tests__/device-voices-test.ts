@@ -15,6 +15,11 @@ test("Apple's premium voices come first, though expo-speech calls them Default",
   expect(options.map((o) => o.label)).toEqual(['Zoe (en-US) · Premium', 'Evan (en-US) · Enhanced', 'Samantha (en-US)']);
 });
 
+test("voices that work over the network are left out", () => {
+  const options = voiceOptions([voice('en-us-x-iol-network', 'A', 'Enhanced'), voice('en-us-x-iol-local', 'B', 'Enhanced')], 'en');
+  expect(options.map((o) => o.id)).toEqual(['en-us-x-iol-local']);
+});
+
 test('a premium voice is not cut off by a long list of basic ones', () => {
   const basic = Array.from({ length: 60 }, (_, i) => voice(`basic.${i}`, `A${i}`));
   const options = voiceOptions([...basic, voice('com.apple.voice.premium.en-US.Zoe', 'Zoe')], 'en');

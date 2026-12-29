@@ -18,7 +18,8 @@ function tier({ identifier, quality }: DeviceVoice): 0 | 1 | 2 {
 /** The voices for a language ("en"), best first, ready for a picker. */
 export function voiceOptions(voices: readonly DeviceVoice[], lang: string): VoiceOption[] {
   return voices
-    .filter((v) => v.language.toLowerCase().startsWith(lang))
+    // Google's "-network" voices send the text to its servers; this list is for the phone's own.
+    .filter((v) => v.language.toLowerCase().startsWith(lang) && !v.identifier.endsWith('-network'))
     .sort((a, b) => tier(b) - tier(a) || a.name.localeCompare(b.name))
     .slice(0, MAX_VOICES)
     .map((v) => ({ id: v.identifier, label: [`${v.name} (${v.language})`, TIERS[tier(v)]].filter(Boolean).join(' · ') }));
