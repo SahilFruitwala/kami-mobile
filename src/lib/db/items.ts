@@ -1,9 +1,10 @@
 import type { Folder, Highlight, LibraryItem, TidyState } from '@/lib/api/types';
 import { dropArticle, replaceArticle } from '@/lib/collections';
+import { cleanFolderName, editsSinceSave, hasText, isUntouched, textOf, withPatch, type ArticleText } from '@/lib/library-item';
 
 import { editCollections } from './collections';
-import { getDb, notifyDbChange, transaction } from './index';
-import { renameQueuedArticle } from './outbox';
+import { getDb, notifyDbChange, transaction, type Db } from './index';
+import { answeredSince, enqueueIn, itemIdsWithPendingWrites, renameQueuedArticle, renameQueuedFolder, takeOff, type OutboxOp } from './outbox';
 
 type Row = {
   id: string;
@@ -189,22 +190,37 @@ const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_n
     tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending,
     tidy_state = COALESCE(excluded.tidy_state, items.tidy_state), has_original = excluded.has_original`;
 
+async function writeItems(db: Db, items: readonly (LibraryItem & { pending?: boolean })[]) {
+  const stmt = await db.prepareAsync(UPSERT);
+  try {
+    for (const i of items) {
+      await stmt.executeAsync([
+        i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
+        i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
+        i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
+        i.tidyState ?? null, i.hasOriginal ? 1 : 0,
+      ]);
+    }
+  } finally {
+    await stmt.finalizeAsync();
+  }
+}
+
 export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]) {
   if (!items.length) return;
+  await transaction((db) => writeItems(db, items));
+  notifyDbChange(['items']);
+}
+
+/**
+ * Take a page of the server's articles that was asked for when `answersSoFar()` was `since`. Left alone: articles with
+ * changes the server doesn't have yet, or only got since. `wanted` says whether the page is still for this account.
+ */
+export async function takeServerItems(items: readonly LibraryItem[], since: number, wanted: () => boolean) {
   await transaction(async (db) => {
-    const stmt = await db.prepareAsync(UPSERT);
-    try {
-      for (const i of items) {
-        await stmt.executeAsync([
-          i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
-          i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
-          i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
-          i.tidyState ?? null, i.hasOriginal ? 1 : 0,
-        ]);
-      }
-    } finally {
-      await stmt.finalizeAsync();
-    }
+    if (!wanted()) return;
+    const dirty = await itemIdsWithPendingWrites(db);
+    await writeItems(db, items.filter((i) => !dirty.has(i.id) && !answeredSince(since, i.id)).map((i) => ({ ...i, pending: false })));
   });
   notifyDbChange(['items']);
 }
@@ -253,6 +269,18 @@ export async function applyServerCopy(id: string, copy: Pick<LibraryItem, 'conte
   notifyDbChange(['items']);
 }
 
+/** Store an article's text, and nothing of the reader's own. False when the article is no longer here under this id. */
+export async function saveText(id: string, t: ArticleText): Promise<boolean> {
+  const db = await getDb();
+  const { changes } = await db.runAsync(
+    `UPDATE items SET title = ?, author = ?, site_name = ?, excerpt = ?, content_html = ?, word_count = ?, reading_minutes = ?,
+       hero_image = ?, published = ?, pending = 0 WHERE id = ?`,
+    t.title, t.author, t.siteName, t.excerpt, t.contentHtml, t.wordCount, t.readingMinutes, t.heroImage, t.published, id,
+  );
+  notifyDbChange(['items']);
+  return changes > 0;
+}
+
 export const patchItemLocal = (id: string, patch: LocalPatch) => patchItemsLocal([{ id, patch }]);
 
 export async function deleteItemsLocal(ids: string[]) {
@@ -268,15 +296,60 @@ export async function deleteItemsLocal(ids: string[]) {
   notifyDbChange(['items', 'progress', 'collections']);
 }
 
-/** The server may answer an upsert with a different id (URL dedup). */
-export async function remapItemId(oldId: string, newId: string) {
+/** The article goes by another id from now on, inside the caller's transaction. A row already there under it stays. */
+async function remapItem(db: Db, oldId: string, newId: string) {
   if (oldId === newId) return;
+  if (await db.getFirstAsync('SELECT id FROM items WHERE id = ?', newId)) await db.runAsync('DELETE FROM items WHERE id = ?', oldId);
+  else await db.runAsync('UPDATE items SET id = ? WHERE id = ?', newId, oldId);
+  await db.runAsync('UPDATE OR REPLACE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
+  await renameQueuedArticle(db, oldId, newId);
+  await editCollections(db, (list) => replaceArticle(list, oldId, newId));
+}
+
+/**
+ * The server answered a queued save with its article: `saved`, made just now if `isNew`. Take it under its id, put what
+ * the reader did here on top, and queue that as an ordinary edit in the save's place. All at once, so an app that is
+ * closed at any point either repeats the whole save (the server then finds the article it made) or has it done.
+ */
+export async function adoptSaved(seq: number, localId: string, saved: LibraryItem, isNew: boolean) {
   await transaction(async (db) => {
-    await db.runAsync('DELETE FROM items WHERE id = ?', newId);
-    await db.runAsync('UPDATE items SET id = ? WHERE id = ?', newId, oldId);
-    await db.runAsync('UPDATE OR REPLACE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
-    await renameQueuedArticle(db, oldId, newId);
-    await editCollections(db, (list) => replaceArticle(list, oldId, newId));
+    const row = await db.getFirstAsync<{ payload_json: string }>('SELECT payload_json FROM outbox WHERE seq = ?', seq);
+    if (!row) return; // signed out while it was being sent
+    const { target = null, at } = JSON.parse(row.payload_json) as Extract<OutboxOp, { kind: 'item.upsert' }>;
+    await takeOff(db, seq);
+
+    const deletion = await db.getFirstAsync<{ seq: number }>("SELECT seq FROM outbox WHERE item_id = ? AND kind = 'item.delete' AND seq > ?", localId, seq);
+    if (deletion) {
+      // Deleted here meanwhile. That was about this save, not about an article the account already had.
+      if (!isNew && saved.id !== localId && (hasText(saved.contentHtml) || !isUntouched(saved))) await db.runAsync('DELETE FROM outbox WHERE seq = ?', deletion.seq);
+      else {
+        await db.runAsync("UPDATE outbox SET payload_json = json_remove(payload_json, '$.savedUrl') WHERE seq = ?", deletion.seq);
+        await renameQueuedArticle(db, localId, saved.id);
+      }
+      return;
+    }
+
+    const r = await db.getFirstAsync<Row>('SELECT * FROM items WHERE id = ?', localId);
+    if (!r) return;
+    const here = { ...toSummary(r), contentHtml: r.content_html };
+    await remapItem(db, localId, saved.id);
+
+    // An untouched one may be ours from a save whose answer got lost.
+    const edits = editsSinceSave(here, saved, isNew || isUntouched(saved) ? null : target);
+    const later = await db.getAllAsync<{ payload_json: string }>("SELECT payload_json FROM outbox WHERE item_id = ? AND kind = 'item.patch' ORDER BY seq", saved.id);
+    let next: LocalItem = { ...saved, contentHtml: '', pending: here.pending };
+    if (hasText(saved.contentHtml)) next = { ...saved, pending: false };
+    else if (hasText(here.contentHtml)) {
+      next = { ...next, ...textOf(here), pending: false };
+      await enqueueIn(db, { kind: 'item.text', itemId: saved.id });
+    }
+    if (edits) {
+      next = withPatch(next, edits);
+      const op: OutboxOp = { kind: 'item.patch', itemId: saved.id, patch: edits, at: edits.archived ? at : undefined };
+      await db.runAsync('INSERT INTO outbox (seq, kind, item_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)', seq, op.kind, saved.id, JSON.stringify(op), Date.now());
+    }
+    for (const l of later) next = withPatch(next, (JSON.parse(l.payload_json) as Extract<OutboxOp, { kind: 'item.patch' }>).patch);
+    await writeItems(db, [next]);
   });
   notifyDbChange(['items', 'progress', 'outbox', 'collections']);
 }
@@ -301,12 +374,34 @@ export async function listFolders(): Promise<Folder[]> {
   return db.getAllAsync<Folder>('SELECT id, name FROM folders ORDER BY lower(name)');
 }
 
-export async function replaceFolders(folders: Folder[]) {
+/** Take the server's folders (see `takeServerItems`), with changes it doesn't have yet on top. */
+export async function takeServerFolders(folders: readonly Folder[], since: number, wanted: () => boolean) {
   await transaction(async (db) => {
+    if (!wanted() || answeredSince(since)) return;
     await db.runAsync('DELETE FROM folders');
     for (const f of folders) await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?)', f.id, f.name);
+    const queued = await db.getAllAsync<{ payload_json: string }>("SELECT payload_json FROM outbox WHERE kind LIKE 'folder.%' ORDER BY seq");
+    for (const q of queued) {
+      const op = JSON.parse(q.payload_json) as OutboxOp;
+      if (op.kind === 'folder.add') await db.runAsync('INSERT OR IGNORE INTO folders (id, name) VALUES (?, ?)', op.id, cleanFolderName(op.name));
+      else if (op.kind === 'folder.rename') await db.runAsync('UPDATE folders SET name = ? WHERE id = ?', cleanFolderName(op.name), op.id);
+      else if (op.kind === 'folder.remove') await db.runAsync('DELETE FROM folders WHERE id = ?', op.id);
+    }
   });
   notifyDbChange(['folders']);
+}
+
+/** The server has a queued new folder: as `saved`, which is one it already had when the names match. */
+export async function adoptFolder(seq: number, localId: string, saved: Folder) {
+  await transaction(async (db) => {
+    if (!(await takeOff(db, seq)) || saved.id === localId) return;
+    // Deleted here meanwhile: only the delete has to find it.
+    const { changes } = await db.runAsync('DELETE FROM folders WHERE id = ?', localId);
+    if (changes) await db.runAsync('INSERT OR IGNORE INTO folders (id, name) VALUES (?, ?)', saved.id, saved.name);
+    await db.runAsync('UPDATE items SET folder_id = ? WHERE folder_id = ?', saved.id, localId);
+    await renameQueuedFolder(db, localId, saved.id);
+  });
+  notifyDbChange(['folders', 'items', 'outbox']);
 }
 
 export async function upsertFolderLocal(f: Folder) {

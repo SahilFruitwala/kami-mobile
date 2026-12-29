@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'kami.db';
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /** Ordered, append-only migrations. Never edit a shipped step — add a new one. */
 const MIGRATIONS: Record<number, string> = {
@@ -71,9 +71,28 @@ const MIGRATIONS: Record<number, string> = {
       article_ids_json TEXT NOT NULL DEFAULT '[]'
     );
   `,
+  // `tried`: the write was sent at least once, so the server may have it even if no answer came.
+  // Then another go for writes parked over a limit the app now keeps to (JavaScript counts an emoji as two characters,
+  // SQLite as one, hence half the limits), and for those that waited behind one.
+  4: `
+    ALTER TABLE outbox ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
+    UPDATE outbox SET tried = 1 WHERE kind = 'item.upsert';
+    UPDATE outbox SET failed = 0, attempts = 0, last_error = NULL WHERE failed = 1 AND (
+      kind = 'item.upsert'
+      OR last_error LIKE 'Waiting for %'
+      OR (kind IN ('folder.add', 'folder.rename') AND length(json_extract(payload_json, '$.name')) > 16)
+      OR (kind = 'item.patch' AND (
+        json_array_length(payload_json, '$.patch.tagOps') > 50
+        OR json_array_length(payload_json, '$.patch.highlightOps') > 50
+        OR EXISTS (SELECT 1 FROM json_each(outbox.payload_json, '$.patch.highlightOps') AS o WHERE length(json_extract(o.value, '$.highlight.text')) > 400)
+        OR EXISTS (SELECT 1 FROM json_each(outbox.payload_json, '$.patch.highlights') AS h WHERE length(json_extract(h.value, '$.text')) > 400)
+      ))
+    );
+  `,
 };
 
-async function migrate(db: SQLite.SQLiteDatabase) {
+/** Exported for tests. */
+export async function migrate(db: SQLite.SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   let version = row?.user_version ?? 0;
   if (version >= SCHEMA_VERSION) return;

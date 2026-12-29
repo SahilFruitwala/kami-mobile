@@ -16,7 +16,7 @@ import { readerImage } from '@/lib/reader-images';
 export async function notOnServer(articleId: string): Promise<string | null> {
   const db = await getDb();
   const row = await db.getFirstAsync<{ failed: number }>(
-    "SELECT failed FROM outbox WHERE item_id = ? AND kind = 'item.upsert' ORDER BY failed DESC LIMIT 1",
+    "SELECT failed FROM outbox WHERE item_id = ? AND kind IN ('item.upsert', 'item.text') ORDER BY failed DESC LIMIT 1",
     articleId,
   );
   if (!row) return null;

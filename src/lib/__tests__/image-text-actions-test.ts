@@ -121,11 +121,15 @@ describe('saving a link', () => {
     const calls: string[] = [];
     server.resetHandlers();
     server.use(
-      rest.get(`${API}/library/items/:id`, () => HttpResponse.json(article({ id: 'srv', contentHtml: '' }))),
+      rest.post(`${API}/library/save`, async ({ request }) => {
+        calls.push(((await request.json()) as { linkOnly?: boolean }).linkOnly ? 'save:link' : 'save');
+        return HttpResponse.json({ ok: true, existed: false, item: article({ id: 'srv', contentHtml: '<p>Saved as a link.</p>' }) });
+      }),
+      rest.get(`${API}/library/items/:id`, () => HttpResponse.json(article({ id: 'srv', contentHtml: '<p>Saved as a link.</p>' }))),
       rest.post(`${API}/articles/extract`, () => HttpResponse.json({ ok: true, article: article() })),
       rest.post(`${API}/library/items`, async ({ request }) => {
         const sent = (await request.json()) as LibraryItem;
-        calls.push(`upsert:${sent.contentHtml ? 'text' : 'stub'}`);
+        calls.push(`upsert:${sent.contentHtml === PLAIN ? 'text' : 'stub'}`);
         return HttpResponse.json({ ...sent, id: 'srv' });
       }),
       rest.post(`${API}/library/image-text/:id`, ({ params }) => {
@@ -135,7 +139,7 @@ describe('saving a link', () => {
     );
     await flushOutbox();
     await retryPendingSaves();
-    expect(calls).toEqual(['upsert:stub', 'upsert:text', 'read:srv']);
+    expect(calls).toEqual(['save:link', 'upsert:text', 'read:srv']);
     expect((await getItem('srv'))?.contentHtml).toBe(READ);
     await retryPendingSaves();
     expect(calls).toHaveLength(3);

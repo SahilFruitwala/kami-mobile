@@ -15,7 +15,7 @@ import { describeOp } from '@/lib/sync/describe-op';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/lib/testing/fake-sqlite'));
-jest.mock('@/lib/api/library', () => ({ libraryApi: { page: jest.fn(), items: { upsert: jest.fn(), patch: jest.fn(), remove: jest.fn() } } }));
+jest.mock('@/lib/api/library', () => ({ libraryApi: { page: jest.fn(), saveUrl: jest.fn(), items: { upsert: jest.fn(), patch: jest.fn(), remove: jest.fn() } } }));
 jest.mock('@/lib/api/collections', () => ({
   collectionsApi: Object.fromEntries(['list', 'create', 'patch', 'remove', 'add', 'move', 'removeArticle', 'replaceArticle'].map((k) => [k, jest.fn()])),
 }));
@@ -69,6 +69,8 @@ beforeEach(async () => {
   await clearAllData();
   server = { articles: [], collections: [] };
   calls = [];
+  // A server without the save route takes whole articles; `library-sync-test.ts` has one with it.
+  library.saveUrl.mockRejectedValue(new ApiError(404, 'Not found'));
   library.items.upsert.mockImplementation(async (i) => {
     calls.push(`save ${i.id}`);
     server.articles.push(i.id);
@@ -91,9 +93,9 @@ async function saveOffline(...ids: string[]) {
 }
 
 describe('schema', () => {
-  it('migrates to version 3 and wipes collections with everything else', async () => {
+  it('migrates to version 4 and wipes collections with everything else', async () => {
     const db = await getDb();
-    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 3 });
+    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 4 });
     await make('Weekend');
     await clearAllData();
     expect(await listCollections()).toEqual([]);

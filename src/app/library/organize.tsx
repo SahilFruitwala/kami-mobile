@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { showToast } from '@/components/toast';
 import { Button, Field, IconButton, Sheet } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useFolderCounts, useFolders, useTags } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
 import { addFolder, deleteTag, removeFolder, renameFolder, renameTag } from '@/lib/library-actions';
+import { LIBRARY_LIMITS } from '@/lib/library-item';
 
 type Editing = { kind: 'folder'; id: string; name: string } | { kind: 'tag'; name: string } | null;
 
@@ -23,10 +25,11 @@ export default function OrganizeScreen() {
   const [editing, setEditing] = useState<Editing>(null);
   const [draft, setDraft] = useState('');
 
-  const create = () => {
+  const create = async () => {
     if (!newFolder.trim()) return;
-    void addFolder(newFolder);
-    setNewFolder('');
+    const made = await addFolder(newFolder);
+    if (made.ok) setNewFolder('');
+    else showToast(made.error);
   };
 
   const edit = (e: NonNullable<Editing>) => {
@@ -59,8 +62,8 @@ export default function OrganizeScreen() {
         FOLDERS
       </ThemedText>
       <View style={styles.inline}>
-        <Field placeholder="New folder" value={newFolder} onChangeText={setNewFolder} onSubmitEditing={create} returnKeyType="done" autoCapitalize="sentences" style={styles.flex} maxLength={60} />
-        <Button label="Add" onPress={create} disabled={!newFolder.trim()} />
+        <Field placeholder="New folder" value={newFolder} onChangeText={setNewFolder} onSubmitEditing={() => void create()} returnKeyType="done" autoCapitalize="sentences" style={styles.flex} maxLength={LIBRARY_LIMITS.folderName} />
+        <Button label="Add" onPress={() => void create()} disabled={!newFolder.trim()} />
       </View>
       {(folders ?? []).length === 0 ? (
         <ThemedText type="small" themeColor="textSecondary">
@@ -106,7 +109,7 @@ export default function OrganizeScreen() {
       )}
 
       <Sheet visible={editing != null} onClose={() => setEditing(null)} title={editing?.kind === 'folder' ? 'Rename folder' : 'Rename tag'}>
-        <Field value={draft} onChangeText={setDraft} autoFocus onSubmitEditing={saveEdit} returnKeyType="done" maxLength={editing?.kind === 'folder' ? 60 : 28} />
+        <Field value={draft} onChangeText={setDraft} autoFocus onSubmitEditing={saveEdit} returnKeyType="done" maxLength={editing?.kind === 'folder' ? LIBRARY_LIMITS.folderName : 28} />
         {editing?.kind === 'tag' ? (
           <ThemedText type="small" themeColor="textSecondary">
             Renames it on every article. If the new name already exists, the two merge.

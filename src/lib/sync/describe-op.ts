@@ -6,6 +6,8 @@ export function describeOp(op: OutboxOp): string {
   switch (op.kind) {
     case 'item.upsert':
       return 'Save article';
+    case 'item.text':
+      return 'Upload article text';
     case 'item.delete':
       return 'Delete article';
     case 'folder.add':

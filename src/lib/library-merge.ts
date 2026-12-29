@@ -1,11 +1,11 @@
 import type { LibraryItemPatch } from '@/lib/api/library';
-import { HIGHLIGHT_NOTE_MAX } from '@/lib/api/types';
 import { moveCollectionPlaces } from '@/lib/collection-hooks';
 import { getDb } from '@/lib/db';
 import { deleteItemsLocal, listItems, patchItemsLocal, type ItemSummary } from '@/lib/db/items';
 import { enqueueAll } from '@/lib/db/outbox';
 import { MAX_HIGHLIGHTS, MAX_TAGS } from '@/lib/item-ops';
 import { findDuplicateGroups } from '@/lib/library-file';
+import { cutHighlight } from '@/lib/library-item';
 import { normalizeTag } from '@/lib/links';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
@@ -13,7 +13,6 @@ import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 // Web `LIBRARY_LIMITS`: the server refuses a patch that is over them.
 const NOTE_MAX = 2000;
-const HIGHLIGHT_TEXT_MAX = 800;
 
 /** The whole library without article bodies, newest first. */
 export async function listLibrary(): Promise<ItemSummary[]> {
@@ -84,7 +83,7 @@ export function planMerge(group: readonly ItemSummary[]): MergePlan | null {
   if (drops.some((d) => d.highlights.length)) {
     patch.highlights = all.highlights
       .slice(0, MAX_HIGHLIGHTS)
-      .map((h) => ({ ...h, text: h.text.slice(0, HIGHLIGHT_TEXT_MAX), note: h.note.slice(0, HIGHLIGHT_NOTE_MAX) }));
+      .map(cutHighlight);
   }
   if (drops.some((d) => d.favorited)) patch.favorited = true;
   if (all.note && drops.some((d) => d.note === all.note)) patch.note = all.note.slice(0, NOTE_MAX);
@@ -118,8 +117,8 @@ export async function mergeDuplicates(ids: readonly string[]): Promise<number> {
   const plan = planMerge((await listLibrary()).filter((row) => ids.includes(row.id)));
   if (!plan) return 0;
   const { keep, drops, patch } = plan;
-  // A patch joins the write already queued for the same article. If that one is being sent right now the
-  // addition would be dropped with it, while the deletes still went out.
+  // A patch joins the write already queued for the same article. Send that one by itself first, so that a
+  // problem with it doesn't hold up the merge.
   if (await hasQueuedWrites(keep.id)) {
     await flushOutbox();
     if (await hasQueuedWrites(keep.id)) throw new Error('The copy to keep has changes that are still syncing. Try again once they are saved.');

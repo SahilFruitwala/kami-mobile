@@ -7,48 +7,92 @@ import { isAuthError } from '@/lib/api/errors';
 import { libraryApi } from '@/lib/api/library';
 import { isCollectionOp } from '@/lib/collection-ops';
 import type { CollectionOp } from '@/lib/collections';
-import { deleteFolderLocal, getItem, remapItemId, upsertFolderLocal, upsertItems } from '@/lib/db/items';
-import { mergeWaits, nextPending, recordFailure, removeOp, settleCollectionOp, waitsOnFailed, type OutboxOp, type OutboxRow } from '@/lib/db/outbox';
+import { adoptFolder, adoptSaved, applyServerCopy, getItem } from '@/lib/db/items';
+import {
+  claimNext,
+  doneSending,
+  mergeWaits,
+  recordFailure,
+  removeOp,
+  replaceOp,
+  settleCollectionOp,
+  waitsOnFailed,
+  type OutboxOp,
+  type OutboxRow,
+} from '@/lib/db/outbox';
+import { cleanFolderName, cutHighlight, hasText, isUntouched, splitPatch, textOf } from '@/lib/library-item';
 
 let running = false;
 let again = false;
 
-/** Send one queued op. Throws on failure; resolves when the server has applied it (or it no longer matters). */
-async function send(op: Exclude<OutboxOp, CollectionOp>) {
+type SaveOp = Extract<OutboxOp, { kind: 'item.upsert' }>;
+type DeleteOp = Extract<OutboxOp, { kind: 'item.delete' }>;
+
+/** Have the server keep this link, or return the article it already has there, untouched. Null from a server that can't. */
+async function keepLink(url: string) {
+  const res = await libraryApi.saveUrl(url, { linkOnly: true }).catch((e: unknown) => {
+    if (isApiError(e, 404) || isApiError(e, 405)) return null; // older than this route
+    throw e;
+  });
+  return res?.ok ? res : null;
+}
+
+/** Save an article made on this device. Its text, and what the reader did to it, follow as writes of their own. */
+async function runSave(seq: number, op: SaveOp) {
+  const item = await getItem(op.itemId);
+  if (!item) return removeOp(seq); // deleted locally before it was sent
+  const kept = await keepLink(item.url);
+  if (kept) return adoptSaved(seq, item.id, kept.item, !kept.existed);
+  const saved = await libraryApi.items.upsert({ ...item, highlights: item.highlights.map(cutHighlight) });
+  await adoptSaved(seq, item.id, saved, saved.id === item.id);
+}
+
+async function sendDelete(op: DeleteOp) {
+  const kept = op.savedUrl ? await keepLink(op.savedUrl) : null;
+  // A 404 (already gone) is handled like any other by `step`.
+  if (!kept) return libraryApi.items.remove(op.itemId);
+  const { item, existed } = kept;
+  // Not a bare link: the account had this article before, or it was opened and read somewhere else.
+  if (existed && item.id !== op.itemId && (hasText(item.contentHtml) || !isUntouched(item))) return;
+  await libraryApi.items.remove(item.id);
+}
+
+async function sendText(id: string) {
+  const item = await getItem(id);
+  if (!item || !hasText(item.contentHtml)) return;
+  const there = await libraryApi.items.get(id);
+  if (!there) return; // deleted elsewhere
+  // The upload replaces the whole article, so it goes out with the tags, notes and so on the server has right now.
+  await applyServerCopy(id, hasText(there.contentHtml) ? there : await libraryApi.items.upsert({ ...there, ...textOf(item) }));
+}
+
+/** Send one queued op. Throws on failure; resolves when the server has applied it (or it no longer matters), with what is left of it. */
+async function send(op: Exclude<OutboxOp, CollectionOp | SaveOp | { kind: 'folder.add' }>): Promise<OutboxOp | void> {
   switch (op.kind) {
-    case 'item.upsert': {
-      const item = await getItem(op.itemId);
-      if (!item) return; // deleted locally before it was sent
-      const saved = await libraryApi.items.upsert(item);
-      // The server dedups by URL and may answer with a different id — adopt it everywhere.
-      await remapItemId(item.id, saved.id);
-      // A link saved offline still needs its text: `retryPendingSaves` fetches it after this.
-      await upsertItems([{ ...saved, pending: item.pending && !saved.contentHtml }]);
-      return;
-    }
-    case 'item.patch':
+    case 'item.patch': {
+      const [patch, rest] = splitPatch(op.patch);
+      const ago = patch.archived && op.at !== undefined ? { archivedAgoMs: Math.max(0, Date.now() - op.at) } : {};
       // null = already gone on the server; the local row follows on the next refresh.
-      await libraryApi.items.patch(op.itemId, op.patch);
-      return;
-    case 'item.delete':
-      // A 404 (already gone) is handled like any other by `step`.
-      await libraryApi.items.remove(op.itemId);
-      return;
-    case 'folder.add': {
-      const saved = await libraryApi.folders.add({ id: op.id, name: op.name });
-      if (saved.id !== op.id) {
-        await deleteFolderLocal(op.id);
-        await upsertFolderLocal(saved);
-      }
-      return;
+      const there = await libraryApi.items.patch(op.itemId, { ...patch, ...ago });
+      return rest && there ? { kind: 'item.patch', itemId: op.itemId, patch: rest } : undefined;
     }
+    case 'item.text':
+      return sendText(op.itemId);
+    case 'item.delete':
+      return sendDelete(op);
     case 'folder.rename':
-      await libraryApi.folders.rename(op.id, op.name);
-      return;
+      return libraryApi.folders.rename(op.id, cleanFolderName(op.name));
     case 'folder.remove':
-      await libraryApi.folders.remove(op.id);
-      return;
+      return libraryApi.folders.remove(op.id);
   }
+}
+
+/** Why a copy that was merged into another article must not be deleted now, or null when it can go. */
+async function mustKeepCopy(seq: number, mergedInto: string): Promise<string | null> {
+  // Deleting it now would lose what the other article hasn't received yet.
+  if (await mergeWaits(seq, mergedInto)) return 'Waiting for the merged article to save. Retry that one first.';
+  if (await libraryApi.items.get(mergedInto)) return null;
+  return 'The article this copy was merged into is no longer in your account, so the copy was kept. Discard this change to get it back.';
 }
 
 function sendCollectionOp(op: CollectionOp): Promise<CollectionsResult> {
@@ -109,12 +153,19 @@ export const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** M
 async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
   try {
     if (isCollectionOp(row.op)) await runCollectionOp(row.seq, row.op);
-    else if (row.op.kind === 'item.delete' && row.op.mergedInto && (await mergeWaits(row.seq, row.op.mergedInto))) {
-      // Deleting it now would lose what the other copy hasn't received yet.
-      await recordFailure(row.seq, 'Waiting for the merged article to save. Retry that one first.', 1);
+    else if (row.op.kind === 'item.upsert') await runSave(row.seq, row.op);
+    else if (row.op.kind === 'folder.add') {
+      const { id } = row.op;
+      await adoptFolder(row.seq, id, await libraryApi.folders.add({ id, name: cleanFolderName(row.op.name) }));
     } else {
-      await send(row.op);
-      await removeOp(row.seq);
+      const reason = row.op.kind === 'item.delete' && row.op.mergedInto ? await mustKeepCopy(row.seq, row.op.mergedInto) : null;
+      if (reason) {
+        await recordFailure(row.seq, reason, 1);
+        return 'continue';
+      }
+      const rest = await send(row.op);
+      if (rest) await replaceOp(row.seq, rest);
+      else await removeOp(row.seq);
     }
     return 'continue';
   } catch (e) {
@@ -139,6 +190,8 @@ async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
     if (row.attempts + 1 >= MAX_ATTEMPTS) return 'continue'; // parked in Sync issues; move on
     retryIn(backoff(row.attempts + 1));
     return 'stop';
+  } finally {
+    doneSending();
   }
 }
 
@@ -156,7 +209,7 @@ export async function flushOutbox(): Promise<void> {
       again = false;
       const net = await Network.getNetworkStateAsync().catch(() => null);
       if (net && net.isConnected === false) return;
-      for (let row = await nextPending(); row; row = await nextPending()) {
+      for (let row = await claimNext(); row; row = await claimNext()) {
         if ((await step(row)) === 'stop') return;
       }
     } while (again);

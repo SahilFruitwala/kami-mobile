@@ -22,7 +22,9 @@ import {
   getItem,
   itemsWithTag,
   patchItemsLocal,
+  listFolders,
   pendingItemIds,
+  saveText,
   upsertFolderLocal,
   upsertItems,
   type LocalPatch,
@@ -31,6 +33,7 @@ import { enqueue, enqueueAll, itemIdsWithPendingWrites } from '@/lib/db/outbox';
 import { capitalize } from '@/lib/format';
 import { readWantedImages, wantedWithoutText, wantImageText } from '@/lib/image-text-actions';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
+import { LIBRARY_LIMITS, cleanFolderName, cutQuote, hasText, textOf } from '@/lib/library-item';
 import { normalizeTag, normalizeUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
 import { prefetchArticleImages } from '@/lib/reader-images';
@@ -110,10 +113,13 @@ export type SaveResult =
   | { ok: false; error: string };
 
 /** Keep an article the server just stored. Nothing to queue, unless a delete of it is still on its way there. */
-async function keepServerSave(item: LibraryItem) {
+async function keepServerSave(saved: LibraryItem) {
+  // It may have had only the link: leave the text to be fetched.
+  const pending = !hasText(saved.contentHtml);
+  const item = pending ? { ...saved, contentHtml: '' } : saved;
   if (await getItem(item.id)) await applyServerCopy(item.id, item);
   else {
-    await upsertItems([{ ...item, pending: false }]);
+    await upsertItems([{ ...item, pending }]);
     if ((await itemIdsWithPendingWrites()).has(item.id)) {
       await enqueue({ kind: 'item.upsert', itemId: item.id });
       kick();
@@ -132,14 +138,15 @@ async function keepServerSave(item: LibraryItem) {
 export async function saveLink(raw: string, { readImages = false }: { readImages?: boolean } = {}): Promise<SaveResult> {
   const href = normalizeUrl(raw);
   if (!href) return { ok: false, error: 'That does not look like a link.' };
-  const existing = await findItemIdByUrl(href);
-  if (existing) {
+  const alreadyHere = async (id: string, url: string): Promise<SaveResult> => {
     if (readImages) {
-      await wantImageText(href);
+      await wantImageText(url);
       await readWantedImages();
     }
-    return { ok: true, id: existing, existing: true, pending: false };
-  }
+    return { ok: true, id, existing: true, pending: false };
+  };
+  const existing = await findItemIdByUrl(href);
+  if (existing) return alreadyHere(existing, href);
 
   let item: LibraryItem | null = null;
   try {
@@ -152,7 +159,11 @@ export async function saveLink(raw: string, { readImages = false }: { readImages
       return { ok: true, id: saved.item.id, existing: saved.existed, pending: false };
     }
     const res = await articlesApi.extract(href);
-    if (res.ok) item = articleToItem(res.article);
+    if (res.ok) {
+      item = articleToItem(res.article);
+      const known = await findItemIdByUrl(item.canonicalUrl);
+      if (known) return await alreadyHere(known, item.canonicalUrl);
+    }
   } catch (e) {
     if (isAuthError(e)) return { ok: false, error: 'Please sign in again.' };
     // network / rate limit / server error → fall back to a stub below
@@ -201,7 +212,8 @@ export async function keepLinksOffline(urls: readonly string[], { folderId, tags
   const now = Date.now();
   const items = urls.map((url, i) => ({ ...linkOnlyItem(url), folderId, tags, savedAt: now - i }));
   await upsertItems(items.map((item) => ({ ...item, pending: true })));
-  await enqueueAll(items.map((item) => ({ kind: 'item.upsert' as const, itemId: item.id })));
+  // Last one first: the server dates them as they arrive, and the newest leads the list.
+  await enqueueAll(items.map((item) => ({ kind: 'item.upsert' as const, itemId: item.id, target: { folderId, tags } })).reverse());
   kick();
 }
 
@@ -228,8 +240,9 @@ export const setNote = (id: string, note: string) => commitScalar([id], { note }
 export const setFolder = (id: string, folderId: string | null) => commitScalar([id], { folderId });
 
 export async function removeItems(ids: string[]) {
-  await deleteItemsLocal(ids);
+  // Queued first: while the article is still here, its delete can take note of its address.
   await enqueueAll(ids.map((id) => ({ kind: 'item.delete' as const, itemId: id })));
+  await deleteItemsLocal(ids);
   kick();
 }
 
@@ -277,7 +290,7 @@ async function editHighlights(id: string, op: HighlightOp): Promise<boolean> {
 }
 
 export async function addHighlight(id: string, text: string, color: HighlightColorId, note = ''): Promise<Highlight | null> {
-  const quote = text.replace(/\s+/g, ' ').trim();
+  const quote = cutQuote(text.replace(/\s+/g, ' ').trim());
   if (!quote) return null;
   const highlight: Highlight = { id: randomUUID(), text: quote, note: note.slice(0, HIGHLIGHT_NOTE_MAX), createdAt: Date.now(), color };
   return (await editHighlights(id, { op: 'add', highlight })) ? highlight : null;
@@ -298,21 +311,28 @@ export async function restoreHighlight(id: string, highlight: Highlight) {
 
 /* ---------- folders ---------- */
 
-export async function addFolder(name: string): Promise<string | null> {
-  const clean = name.trim().slice(0, 60);
-  if (!clean) return null;
-  const folder = { id: randomUUID(), name: clean };
+export type AddFolderResult = { ok: true; id: string } | { ok: false; error: string };
+
+/** Make a folder, or find the one that already has this name. */
+export async function addFolder(rawName: string): Promise<AddFolderResult> {
+  const name = cleanFolderName(rawName);
+  if (!name) return { ok: false, error: 'Give the folder a name.' };
+  const folders = await listFolders();
+  const existing = folders.find((f) => f.name.toLowerCase() === name.toLowerCase());
+  if (existing) return { ok: true, id: existing.id };
+  if (folders.length >= LIBRARY_LIMITS.folders) return { ok: false, error: `You can keep up to ${LIBRARY_LIMITS.folders} folders.` };
+  const folder = { id: randomUUID(), name };
   await upsertFolderLocal(folder);
   await enqueue({ kind: 'folder.add', ...folder });
   kick();
-  return folder.id;
+  return { ok: true, id: folder.id };
 }
 
-export async function renameFolder(id: string, name: string) {
-  const clean = name.trim().slice(0, 60);
-  if (!clean) return;
-  await upsertFolderLocal({ id, name: clean });
-  await enqueue({ kind: 'folder.rename', id, name: clean });
+export async function renameFolder(id: string, rawName: string) {
+  const name = cleanFolderName(rawName);
+  if (!name) return;
+  await upsertFolderLocal({ id, name });
+  await enqueue({ kind: 'folder.rename', id, name });
   kick();
 }
 
@@ -327,46 +347,28 @@ type BodyResult = { ok: true } | { ok: false; error: string; /** worth trying ag
 async function loadBody(id: string): Promise<BodyResult> {
   const item = await getItem(id);
   if (!item) return { ok: false, error: 'This article was deleted.', retry: false };
+  /** The reader may edit, delete or (through a sync) rename the article while we wait, so only its text is written. */
+  const keep = async (text: Parameters<typeof saveText>[1]): Promise<string | null> => {
+    const here = (await saveText(id, text)) ? id : await findItemIdByUrl(item.url);
+    if (here && here !== id) await saveText(here, text);
+    if (here) keepItemImages({ contentHtml: text.contentHtml, url: item.url });
+    return here;
+  };
+  const deleted: BodyResult = { ok: false, error: 'This article was deleted.', retry: false };
   // The server usually already has the body — sync just doesn't ship it. Only re-extract when it doesn't.
   const stored = await libraryApi.items.get(id).catch(() => null);
-  if (stored?.contentHtml) {
-    await upsertItems([
-      {
-        ...item,
-        contentHtml: stored.contentHtml,
-        wordCount: stored.wordCount,
-        readingMinutes: stored.readingMinutes,
-        heroImage: stored.heroImage ?? item.heroImage,
-        pending: false,
-      },
-    ]);
-    keepItemImages({ contentHtml: stored.contentHtml, url: item.url });
-    return { ok: true };
+  if (stored && hasText(stored.contentHtml)) {
+    return (await keep({ ...textOf(stored), heroImage: stored.heroImage ?? item.heroImage })) ? { ok: true } : deleted;
   }
   try {
     const res = await articlesApi.extract(item.url);
     if (!res.ok) return { ok: false, error: res.error, retry: false };
     const a = res.article;
-    await upsertItems([
-      {
-        ...item,
-        title: a.title || item.title,
-        author: a.author || item.author,
-        siteName: a.siteName || item.siteName,
-        excerpt: a.excerpt,
-        contentHtml: a.contentHtml,
-        wordCount: a.wordCount,
-        readingMinutes: a.readingMinutes,
-        heroImage: a.heroImage,
-        published: a.published,
-        canonicalUrl: a.canonicalUrl || item.canonicalUrl,
-        pending: false,
-      },
-    ]);
-    await enqueue({ kind: 'item.upsert', itemId: id });
+    const here = await keep({ ...textOf(a), title: a.title || item.title, author: a.author || item.author, siteName: a.siteName || item.siteName });
+    if (!here) return deleted;
+    await enqueue({ kind: 'item.text', itemId: here });
     // Sent before we go on: reading its images needs the text on the server.
     await flushOutbox();
-    keepItemImages({ contentHtml: a.contentHtml, url: item.url });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not fetch this article.', retry: isTransient(e) };

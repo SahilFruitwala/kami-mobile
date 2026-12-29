@@ -6,6 +6,7 @@ import { getMeta, setMeta } from '@/lib/db';
 import { applyServerCopy, findItemIdByUrl, getItem } from '@/lib/db/items';
 import { itemIdsWithPendingWrites } from '@/lib/db/outbox';
 import { canReadImages } from '@/lib/image-text';
+import { hasText } from '@/lib/library-item';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /** Reading the text in an article's images. The server does the reading, on its own copy of the article. */
@@ -34,7 +35,7 @@ export async function readImageText(id: string): Promise<ImageTextResult['status
     throw e;
   }
   if (!res?.item) throw new ImageTextUnsupported();
-  if (!res.item.contentHtml) throw new NotUploaded();
+  if (!hasText(res.item.contentHtml)) throw new NotUploaded();
   await applyServerCopy(id, res.item);
   return res.status;
 }

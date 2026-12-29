@@ -27,6 +27,9 @@ export type LibraryItemPatch = {
   highlightOps?: HighlightOp[];
 };
 
+/** `archivedAgoMs`: how long ago it was archived, for a change made offline. An older server ignores it. */
+type SentItemPatch = LibraryItemPatch & { archivedAgoMs?: number };
+
 /** The server reads images for up to 30 seconds, plus the last image and fetching the page. */
 const IMAGE_TEXT_TIMEOUT_MS = 60_000;
 export type BulkSaveBody = { urls: string[]; folderId?: string; tags?: string[] };
@@ -61,13 +64,13 @@ export const libraryApi = {
 
   items: {
     get: (id: string) => orNull(http.get<LibraryItem>(`/api/library/items/${seg(id)}`)),
-    /** Insert or update by id / canonical URL / URL — the returned id may differ. */
+    /** Insert or update by id / canonical URL / URL — the returned id may differ. Replaces every field of an article it matches. */
     upsert: (item: LibraryItem) =>
       // Links saved offline by earlier versions have 0 minutes, which the server refuses.
       http.post<LibraryItem>('/api/library/items?fresh=1', { ...item, readingMinutes: Math.max(1, item.readingMinutes) }),
     /** The same, for an article from an export file: not a new capture, so the server doesn't tidy it. */
     restore: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items', item),
-    patch: (id: string, patch: LibraryItemPatch) => orNull(http.patch<LibraryItem>(`/api/library/items/${seg(id)}`, patch)),
+    patch: (id: string, patch: SentItemPatch) => orNull(http.patch<LibraryItem>(`/api/library/items/${seg(id)}`, patch)),
     remove: (id: string) => http.delete<void>(`/api/library/items/${seg(id)}`),
   },
 
