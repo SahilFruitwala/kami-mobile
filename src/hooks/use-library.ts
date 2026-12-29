@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { replaceEqualDeep, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { useDebounced } from '@/hooks/use-debounced';
@@ -12,7 +12,8 @@ import { lastSyncAt } from '@/lib/sync/bootstrap';
 
 /**
  * Run a local-db query and re-run it whenever one of the `tables` it reads changes.
- * `data` is undefined until the first result.
+ * `data` is undefined until the first result. Parts of a new result that equal the last one keep their identity,
+ * so only the rows that really changed render again.
  */
 export function useDbQuery<T>(
   query: () => Promise<T>,
@@ -28,13 +29,26 @@ export function useDbQuery<T>(
 
   useEffect(() => {
     let alive = true;
-    let ticket = 0;
+    let busy = false;
+    let again = false;
+    // Changes that arrive during a read are covered by one more read after it, however many there were.
     const load = () => {
-      const mine = ++ticket;
-      run.current().then(
-        (v) => alive && mine === ticket && (setData(v), setError(null)),
-        (e) => alive && mine === ticket && setError(e instanceof Error ? e : new Error(String(e))),
-      );
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      run.current()
+        .then(
+          (v) => alive && (setData((old) => replaceEqualDeep(old, v) as T), setError(null)),
+          (e) => alive && setError(e instanceof Error ? e : new Error(String(e))),
+        )
+        .finally(() => {
+          busy = false;
+          if (!again || !alive) return;
+          again = false;
+          load();
+        });
     };
     load();
     const off = onDbChange(load, tables);
@@ -52,7 +66,7 @@ export function useDbQuery<T>(
 /** The library list for `filter`. Typing waits for a short pause; clearing the search is immediate. */
 export function useItems(filter: ItemFilter) {
   const typed = filter.query?.trim() ?? '';
-  const settled = useDebounced(typed, 200);
+  const settled = useDebounced(typed, 100);
   const query = typed && settled;
   return useDbQuery<ItemSummary[]>(
     () => listItems({ ...filter, query }),
@@ -61,7 +75,7 @@ export function useItems(filter: ItemFilter) {
   );
 }
 
-export const useItem = (id: string) => useDbQuery<LocalItem | null>(() => getItem(id), [id], ['items']);
+export const useItem = (id: string) => useDbQuery<LocalItem | null>(() => getItem(id), [id], ['items', 'bodies']);
 
 export const useFolders = () => useDbQuery<Folder[]>(listFolders, [], ['folders']);
 
@@ -76,7 +90,7 @@ export const useFailedWrites = () => useDbQuery<FailedRow[]>(listFailed, [], ['o
 
 export const useLastSync = () => useDbQuery<number | null>(lastSyncAt, [], ['meta']);
 
-export const useStorageStats = () => useDbQuery(storageStats, [], ['items']);
+export const useStorageStats = () => useDbQuery(storageStats, [], ['items', 'bodies']);
 
 export const useUnfiledCount = () => useDbQuery(countUnfiled, [], ['items']);
 

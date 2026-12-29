@@ -148,9 +148,14 @@ export async function changeCollections(op: CollectionOp) {
 }
 
 /** The server's collections, with every change it hasn't confirmed on top (also those parked in Sync issues). */
-async function storeServerCollections(db: Db, collections: Collection[]) {
+/** False when they are what is here already. */
+async function storeServerCollections(db: Db, collections: Collection[]): Promise<boolean> {
   const rows = await db.getAllAsync<DbRow>("SELECT * FROM outbox WHERE kind LIKE 'collection%' OR kind = 'item.delete' ORDER BY seq ASC");
-  await writeCollections(db, replayOnCollections(collections, rows.map((r) => toRow(r).op)));
+  const next = replayOnCollections(collections, rows.map((r) => toRow(r).op));
+  const key = (list: Collection[]) => JSON.stringify(list.map((c) => [c.id, c.name, !!c.isUpNext, c.articleIds]));
+  if (key(next) === key(await readCollections(db))) return false;
+  await writeCollections(db, next);
+  return true;
 }
 
 let settled = 0;
@@ -177,10 +182,8 @@ export const collectionWritesSettled = () => settled;
 
 /** Take the collections of a read begun when `collectionWritesSettled()` was `since`. Skipped when out of date. */
 export async function takeServerCollections(collections: Collection[], since: number) {
-  await transaction(async (db) => {
-    if (settled === since) await storeServerCollections(db, collections);
-  });
-  notifyDbChange(['collections']);
+  const changed = await transaction(async (db) => settled === since && storeServerCollections(db, collections));
+  if (changed) notifyDbChange(['collections']);
 }
 
 /** A collection change has its answer: off the queue, and show the collections the server now has (if known). */

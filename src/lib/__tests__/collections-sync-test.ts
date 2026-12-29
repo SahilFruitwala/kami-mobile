@@ -93,9 +93,9 @@ async function saveOffline(...ids: string[]) {
 }
 
 describe('schema', () => {
-  it('migrates to version 4 and wipes collections with everything else', async () => {
+  it('migrates to version 5 and wipes collections with everything else', async () => {
     const db = await getDb();
-    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 4 });
+    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 5 });
     await make('Weekend');
     await clearAllData();
     expect(await listCollections()).toEqual([]);

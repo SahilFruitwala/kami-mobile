@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useHostedAuth } from '@clerk/expo/hosted-auth';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';

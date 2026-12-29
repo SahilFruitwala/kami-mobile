@@ -1,5 +1,5 @@
 import { libraryApi } from '@/lib/api/library';
-import { LIBRARY_BOOT_LIMIT, type LibraryCursor } from '@/lib/api/types';
+import { LIBRARY_BOOT_LIMIT, LIBRARY_PAGE_MAX, type LibraryCursor } from '@/lib/api/types';
 import { clearAllData, getDb, getMeta, setMeta } from '@/lib/db';
 import { countItems, deleteItemsLocal, takeServerFolders, takeServerItems } from '@/lib/db/items';
 import { answeredSince, answersSoFar, collectionWritesSettled, itemIdsWithPendingWrites, takeServerCollections } from '@/lib/db/outbox';
@@ -61,7 +61,7 @@ async function run(userId: string) {
   do {
     const since = answersSoFar();
     const settled = collectionWritesSettled();
-    const page = await libraryApi.page({ limit: LIBRARY_BOOT_LIMIT, cursor });
+    const page = await libraryApi.page({ limit: first ? LIBRARY_BOOT_LIMIT : LIBRARY_PAGE_MAX, cursor });
     if (!current()) return;
     if (first) await takeServerFolders(page.folders, since, current);
     first = false;

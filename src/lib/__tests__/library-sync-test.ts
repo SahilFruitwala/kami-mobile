@@ -393,7 +393,17 @@ describe('4. long highlights', () => {
 async function upgradeWith(rows: { kind: string; itemId: string | null; payload: object; failed?: boolean; error?: string }[]) {
   const db = await getDb();
   const now = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  if (now?.user_version === 4) await db.execAsync('ALTER TABLE outbox DROP COLUMN tried; PRAGMA user_version = 3');
+  if (now?.user_version === 5) {
+    await db.execAsync(`
+      ALTER TABLE items ADD COLUMN content_html TEXT NOT NULL DEFAULT '';
+      UPDATE items SET content_html = coalesce((SELECT html FROM item_bodies WHERE item_id = items.id), '');
+      DROP TRIGGER items_deleted;
+      DROP TRIGGER items_renamed;
+      DROP TABLE item_bodies;
+      ALTER TABLE outbox DROP COLUMN tried;
+      PRAGMA user_version = 3;
+    `);
+  }
   for (const r of rows) {
     await db.runAsync(
       'INSERT INTO outbox (kind, item_id, payload_json, attempts, failed, last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1)',

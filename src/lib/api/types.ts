@@ -101,6 +101,8 @@ export type LibraryPage = {
 };
 
 export const LIBRARY_BOOT_LIMIT = 100;
+/** The most the server gives per page: for the pages after the first, which nobody is waiting to see. */
+export const LIBRARY_PAGE_MAX = 200;
 
 /** `POST /api/library/save`: `existed` = already in the library; the stored row is returned. Keep in sync with web. */
 export type SaveUrlResult = { ok: true; item: LibraryItem; existed: boolean } | { ok: false; error: string };

@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'kami.db';
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /** Ordered, append-only migrations. Never edit a shipped step — add a new one. */
 const MIGRATIONS: Record<number, string> = {
@@ -89,6 +89,26 @@ const MIGRATIONS: Record<number, string> = {
       ))
     );
   `,
+  // Article text gets a table of its own. Inside `items`, SQLite had to walk through every article's whole text to read
+  // the columns stored after it, so each list, count and search read the entire library from disk. (Hence html last.)
+  // The triggers keep the text with its article, whichever way that is deleted or renamed.
+  5: `
+    CREATE TABLE item_bodies (
+      item_id TEXT PRIMARY KEY NOT NULL,
+      chars INTEGER NOT NULL,
+      html TEXT NOT NULL
+    );
+    INSERT INTO item_bodies (item_id, chars, html) SELECT id, length(content_html), content_html FROM items WHERE content_html != '';
+    ALTER TABLE items DROP COLUMN content_html;
+    CREATE TRIGGER items_deleted AFTER DELETE ON items BEGIN
+      DELETE FROM item_bodies WHERE item_id = OLD.id;
+    END;
+    CREATE TRIGGER items_renamed AFTER UPDATE OF id ON items WHEN OLD.id != NEW.id BEGIN
+      UPDATE OR REPLACE item_bodies SET item_id = NEW.id WHERE item_id = OLD.id;
+    END;
+    DROP INDEX items_archived;
+    CREATE INDEX items_archived ON items (archived, saved_at DESC, id DESC);
+  `,
 };
 
 /** Exported for tests. */
@@ -142,9 +162,9 @@ export function transaction<T>(task: (db: Db) => Promise<T>): Promise<T> {
 
 /* ---------- change notifications ---------- */
 
-/** Tables a change notification can name; listeners only re-run for the tables they read. */
-export type DbTable = 'items' | 'folders' | 'progress' | 'outbox' | 'meta' | 'collections';
-export const ALL_TABLES: readonly DbTable[] = ['items', 'folders', 'progress', 'outbox', 'meta', 'collections'];
+/** What a change notification can name; listeners only re-run for what they read. `bodies` is the articles' text. */
+export type DbTable = 'items' | 'bodies' | 'folders' | 'progress' | 'outbox' | 'meta' | 'collections';
+export const ALL_TABLES: readonly DbTable[] = ['items', 'bodies', 'folders', 'progress', 'outbox', 'meta', 'collections'];
 
 type Listener = { fn: () => void; tables: readonly DbTable[] };
 const listeners = new Set<Listener>();
@@ -160,6 +180,7 @@ export function onDbChange(fn: () => void, tables: readonly DbTable[] = ALL_TABL
 
 /** Tell subscribers that rows in `tables` changed. */
 export function notifyDbChange(tables: readonly DbTable[]) {
+  if (!tables.length) return;
   for (const l of listeners) if (l.tables.some((t) => tables.includes(t))) l.fn();
 }
 

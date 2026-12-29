@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 import { BottomTabBar } from 'expo-router/js-tabs';
 import type { ColorValue } from 'react-native';

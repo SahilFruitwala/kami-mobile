@@ -1,45 +1,17 @@
 import { getDb } from '@/lib/db';
 
-/** What to read after an article that isn't in Up Next. */
-
 /**
- * The article after `id` in the reading queue (unarchived, newest saved
- * first; ties keep library order), wrapping to the newest. Null when `id`
- * isn't in the queue. Linear, so it is cheap enough to run as a store selector.
- *
- * Ported verbatim from web `src/lib/filter-library.ts` — keep in sync.
+ * The article to read after `id` when that isn't in Up Next: the one after it in the inbox (newest saved first), wrapping
+ * to the newest. Null when `id` is archived or the only one left. Same rule as the web's `nextInQueue`
+ * (`../kami/src/lib/filter-library.ts`), asked of the database.
  */
-export function nextInQueue<T extends { id: string; savedAt: number; archived: boolean }>(library: readonly T[], id: string): T | null {
-  const at = library.findIndex((row) => row.id === id);
-  const current = library[at];
-  if (!current || current.archived) return null;
-  // Sorted position: savedAt descending, then library index ascending.
-  const before = (a: T, ai: number, b: T, bi: number) => a.savedAt > b.savedAt || (a.savedAt === b.savedAt && ai < bi);
-  let next: T | null = null;
-  let nextIdx = -1;
-  let first: T | null = null;
-  let firstIdx = -1;
-  library.forEach((row, i) => {
-    if (row.archived) return;
-    if (!first || before(row, i, first, firstIdx)) {
-      first = row;
-      firstIdx = i;
-    }
-    if (before(current, at, row, i) && (!next || before(row, i, next, nextIdx))) {
-      next = row;
-      nextIdx = i;
-    }
-  });
-  return next ?? first;
-}
-
-/** The next article in the inbox; null when this one is archived or the only one left. */
 export async function nextInInbox(id: string): Promise<{ id: string; title: string } | null> {
   const db = await getDb();
-  // The order the server lists the library in.
-  const rows = await db.getAllAsync<{ id: string; title: string; savedAt: number }>(
-    'SELECT id, title, saved_at AS savedAt FROM items WHERE archived = 0 ORDER BY saved_at DESC, id DESC',
-  );
-  const next = nextInQueue(rows.map((r) => ({ ...r, archived: false })), id);
+  const here = await db.getFirstAsync<{ savedAt: number }>('SELECT saved_at AS savedAt FROM items WHERE id = ? AND archived = 0', id);
+  if (!here) return null;
+  // The order the server lists the library in: newest first, ties by id.
+  const first = (where: string, ...args: (string | number)[]) =>
+    db.getFirstAsync<{ id: string; title: string }>(`SELECT id, title FROM items WHERE archived = 0 ${where} ORDER BY saved_at DESC, id DESC LIMIT 1`, ...args);
+  const next = (await first('AND (saved_at, id) < (?, ?)', here.savedAt, id)) ?? (await first(''));
   return next && next.id !== id ? { id: next.id, title: next.title } : null;
 }
