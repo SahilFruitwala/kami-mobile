@@ -1,4 +1,4 @@
-/* Ported from the web app (../kami): keep in sync. */
+/* Ported from the web app (../kami, ad6a2c8): keep in sync. */
 import type { z } from "zod";
 import { http, seg } from "./client";
 import type {
@@ -7,28 +7,29 @@ import type {
   linkInput,
   linkPatch,
   LinkMode,
+  LinkSourceType,
 } from "./schemas/reading-links";
 
-export type { LinkMode };
+export type { LinkMode, LinkSourceType };
 export type LinkInput = z.input<typeof linkInput>;
 type LinkPatch = z.input<typeof linkPatch>;
-type ContributionInput = z.input<typeof contributionInput>;
+export type ContributionInput = z.input<typeof contributionInput>;
 type CompleteInput = z.input<typeof completeInput>;
 
 export type ReadingLink = {
   id: string;
-  sourceType: "book" | "folder";
+  sourceType: LinkSourceType;
   sourceId: string;
-  /** The book's title or folder's name, so a habit can list what feeds it. */
+  /** The source's title or folder's name, so a habit can list what feeds it. */
   sourceTitle: string | null;
-  /** A book's shelf status (folders have none). */
+  /** Its shelf status (folders have none). */
   sourceStatus: string | null;
   targetType: "habit" | "milestone";
   targetId: string;
   mode: LinkMode;
 };
 
-/** A book update that ticked, or could tick, a linked habit on one day. */
+/** An update that ticked, or could tick, a linked habit on one day. */
 export type HabitLinkEvent = {
   kind: "habit";
   linkId: string;
@@ -37,13 +38,16 @@ export type HabitLinkEvent = {
   day: string;
   /** What this update added, so "Undo" and "Yes" can send it back. */
   delta: number;
-  unit: "pages" | "percent";
+  unit: "pages" | "percent" | "episodes" | "movies";
+  /** The episodes or movie behind `delta`; sent back instead of it. */
+  items?: string[];
   label: string;
 };
 
-/** A finished book that completed, or could complete, a linked milestone. */
+/** Something finished that completed, or could complete, a linked milestone. */
 export type MilestoneLinkEvent = {
   kind: "milestone";
+  sourceType: Exclude<LinkSourceType, "folder">;
   linkId: string;
   milestoneId: string;
   milestoneTitle: string;
@@ -65,11 +69,13 @@ export type LinkOutcome = {
   applied: LinkEvent[];
   /** Waiting on a yes (ask links). */
   suggestions: LinkEvent[];
+  /** A linked habit's days changed without a notice (an episode was unticked, say). */
+  changed?: true;
 };
 
 export const readingLinksApi = {
-  forBook: (bookId: string) =>
-    http.get<ReadingLink[]>("/api/reading-links", { sourceType: "book", sourceId: bookId }),
+  forSource: (sourceType: LinkSourceType, sourceId: string) =>
+    http.get<ReadingLink[]>("/api/reading-links", { sourceType, sourceId }),
   suggestions: (bookId: string) =>
     http.get<LinkSuggestion[]>("/api/reading-links/suggestions", { bookId }),
   forHabit: (habitId: string) =>

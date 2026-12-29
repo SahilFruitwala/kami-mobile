@@ -1,4 +1,4 @@
-/* Ported verbatim from the web app (../kami, e4e36c2): keep in sync; do not fork the maths. */
+/* Ported verbatim from the web app (../kami, ad6a2c8): keep in sync; do not fork the maths. */
 /**
  * The year view: four quarter columns with each goal's result and the
  * carry-over links between them, plus one row per habit with a square for

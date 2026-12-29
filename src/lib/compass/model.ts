@@ -1,4 +1,4 @@
-/* Ported verbatim from the web app (../kami, e4e36c2): keep in sync; do not fork the maths. */
+/* Ported verbatim from the web app (../kami, ad6a2c8): keep in sync; do not fork the maths. */
 /**
  * Turns a Compass snapshot into what the screens show. Pure: the same
  * snapshot always gives the same numbers, on the server or in the browser.
@@ -31,6 +31,7 @@ import {
   type Streak,
   type WeekStat,
 } from "./engine";
+import { habitsToCheck, type HabitToCheck } from "./review";
 
 export type DayCell = {
   day: IsoDay;
@@ -84,6 +85,8 @@ export type CompassModel = {
   todayList: HabitView[];
   /** Habits whose most recent pass covered yesterday (for the quiet morning note). */
   passNotes: HabitView[];
+  /** Habits that fell short in the week under review (empty while no review is open). */
+  toCheck: HabitToCheck[];
 };
 
 export function toLogMap(logs: CompassSnapshot["logs"]): LogMap {
@@ -184,6 +187,9 @@ export function buildModel(snap: CompassSnapshot): CompassModel {
     habits,
     todayList: habits.filter((h) => h.dueToday),
     passNotes: habits.filter((h) => h.streak.lastPassOn === yesterday),
+    toCheck: snap.rhythm.reviewWeek
+      ? habitsToCheck(snap.habits, logs, snap.rhythm.reviewWeek, today)
+      : [],
   };
 }
 

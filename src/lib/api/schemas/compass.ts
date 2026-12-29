@@ -1,4 +1,4 @@
-/* Ported verbatim from the web app (../kami, e4e36c2): keep in sync; do not fork the maths. */
+/* Ported verbatim from the web app (../kami, ad6a2c8): keep in sync; do not fork the maths. */
 import { z } from "zod";
 import { GOAL_COLORS } from "@/lib/compass/colors";
 import { isIsoDay, isValidTimeZone } from "@/lib/compass/dates";

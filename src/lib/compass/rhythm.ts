@@ -1,4 +1,4 @@
-/* Ported verbatim from the web app (../kami, e4e36c2): keep in sync; do not fork the maths. */
+/* Ported verbatim from the web app (../kami, ad6a2c8): keep in sync; do not fork the maths. */
 /**
  * The quarter's rhythm: when the weekly review is open, when the next quarter
  * can be planned, and when an unsorted retro gives up. Pure and isomorphic.

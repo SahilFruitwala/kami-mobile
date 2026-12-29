@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -10,7 +11,7 @@ import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, IconButton, Notice, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useCompass, useLogHabit } from '@/hooks/use-compass';
+import { compassKeys, useCompass, useLogHabit } from '@/hooks/use-compass';
 import { describeError } from '@/lib/api/errors';
 import { pct } from '@/lib/compass/format';
 import type { CompassModel, GoalView, HabitView } from '@/lib/compass/model';
@@ -28,10 +29,16 @@ export default function CompassTab() {
 
 function CompassScreen() {
   const { model, data, isPending, error, refetch, isRefetching } = useCompass();
+  const client = useQueryClient();
   const [segment, setSegment] = useState<Segment>('today');
   const [goalForm, setGoalForm] = useState(false);
   const [retro, setRetro] = useState(false);
   const sheets = useHabitSheets(model);
+
+  const refresh = () => {
+    void refetch();
+    void client.invalidateQueries({ queryKey: compassKeys.reviewPack });
+  };
 
   const add = () => (segment === 'goals' ? setGoalForm(true) : sheets.newHabit());
 
@@ -59,12 +66,12 @@ function CompassScreen() {
         <ScrollView
           contentContainerStyle={styles.content}
           contentInsetAdjustmentBehavior="automatic"
-          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}>
+          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refresh} />}>
           <ThemedText type="caption" themeColor="textSecondary">
             Week {model.weekNumber} of {model.weekCount} · {model.daysLeft} {model.daysLeft === 1 ? 'day' : 'days'} left in the quarter
           </ThemedText>
           <RhythmBanners rhythm={data.rhythm} onRetro={() => setRetro(true)} />
-          {segment === 'today' ? <ReviewCard key={data.rhythm.reviewWeek ?? 'none'} rhythm={data.rhythm} /> : null}
+          {segment === 'today' ? <ReviewCard key={data.rhythm.reviewWeek ?? 'none'} rhythm={data.rhythm} model={model} onOpenHabit={sheets.openHabit} /> : null}
           {segment === 'today' ? <Today model={model} onOpen={sheets.openHabit} onNew={() => sheets.newHabit()} /> : null}
           {segment === 'goals' ? <Goals model={model} onNew={() => setGoalForm(true)} /> : null}
           {segment === 'habits' ? <Habits model={model} onOpen={sheets.openHabit} onNew={() => sheets.newHabit()} /> : null}
