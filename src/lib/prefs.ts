@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { PaperTone } from '@/constants/theme';
 import type { HighlightColorId } from '@/lib/api/types';
+import type { LocalCharacter } from '@/lib/characters';
 import { DEFAULT_NARRATION_VOICE, isNarrationVoice, type NarrationVoiceId } from '@/lib/narration/voices';
 
 import { DEFAULT_READER_WIDTH, clampReaderWidth } from './reader-width';
@@ -52,6 +53,8 @@ export type Prefs = {
   narrationVoice: NarrationVoiceId;
   /** Playback speed of server-made audio. */
   narrationSpeed: number;
+  /** Portrait picked on this device, and by which account. */
+  character: LocalCharacter | null;
 };
 
 export const FONT_SIZE = { min: 14, max: 30 } as const;
@@ -80,6 +83,7 @@ const defaults: Prefs = {
   autoOrganize: true,
   narrationVoice: DEFAULT_NARRATION_VOICE,
   narrationSpeed: 1,
+  character: null,
 };
 
 function applyTheme(pref: ThemePref) {
