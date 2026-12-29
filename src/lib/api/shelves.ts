@@ -1,5 +1,6 @@
 import { http, orNull, seg } from './client';
 import type { BookCsvSource, GoodreadsBook } from '@/lib/goodreads';
+import type { PlaceTab } from '@/lib/places';
 import type { LinkOutcome } from './reading-links';
 import type { EpisodeRow, ItemStatus, ShelfCard, ShelfDetail, ShelfDuplicate, ShelfTab, ShelfType, ShowSeasons } from './types';
 
@@ -12,14 +13,19 @@ export type NewShelfItem = {
   status?: 'to_try' | 'done';
 };
 
-/** `PATCH /api/shelves/book/:id` — mirrors web `bookEditBody`. */
-export type BookEdit = {
+/** `PATCH /api/shelves/book/:id` — mirrors web `bookEditBody`. A field left out is left alone; null clears it. */
+export type BookEdit = Partial<{
   title: string;
   author: string | null;
   publishYear: number | null;
   overview: string | null;
   pageCount: number | null;
-};
+}>;
+
+/** `PATCH /api/shelves/{place,restaurant}/:id` — mirrors web `placeEditBody`; same rules as `BookEdit`. */
+export type PlaceEdit = Partial<
+  { title: string } & Record<'address' | 'cuisine' | 'price' | 'rating' | 'notes' | 'link' | 'imageUrl', string | null>
+>;
 
 export type BookProgress = { mode: 'pages'; currentPage: number; pageCount: number } | { mode: 'percent'; percent: number };
 
@@ -29,7 +35,8 @@ const book = (id: string) => `/api/shelves/book/${seg(id)}`;
 const show = (id: string) => `/api/shelves/tv/${seg(id)}`;
 
 export const shelvesApi = {
-  counts: () => http.get<Record<ShelfTab, number>>('/api/shelves/counts'),
+  /** An older server leaves out the shelves it doesn't know. */
+  counts: () => http.get<Partial<Record<ShelfTab, number>>>('/api/shelves/counts'),
   list: (type: ShelfType, opts: { status?: ItemStatus; query?: string; limit?: number; offset?: number } = {}) =>
     http.get<ShelfCard[]>(shelf(type), { status: opts.status, q: opts.query || undefined, limit: opts.limit, offset: opts.offset }),
   get: (type: ShelfType, id: string) => orNull(http.get<ShelfDetail>(item(type, id))),
@@ -52,6 +59,11 @@ export const shelvesApi = {
     importBooks: (source: BookCsvSource, books: GoodreadsBook[]) =>
       http.post<{ imported: number; skipped: number }>('/api/shelves/book/import', { source, books }),
     fillPageCount: (id: string) => http.post<{ pageCount: number | null }>(`${book(id)}/page-count`),
+  },
+
+  places: {
+    /** Edit a place or restaurant: name, address, notes, link, image and so on. */
+    update: (type: PlaceTab, id: string, fields: PlaceEdit) => http.patch<{ id: string; type: PlaceTab }>(item(type, id), fields),
   },
 
   tv: {

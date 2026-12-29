@@ -99,8 +99,8 @@ export type BulkSaveLinksResult = {
 
 /* ---------- Shelves ---------- */
 
-export type ShelfTab = 'movie' | 'tv' | 'book' | 'wishlist';
-export type ShelfType = ShelfTab | 'restaurant' | 'place';
+export type ShelfTab = 'movie' | 'tv' | 'book' | 'wishlist' | 'place' | 'restaurant';
+export type ShelfType = ShelfTab;
 /** Server enum. Note: the old mock used planned/active. */
 export type ItemStatus = 'to_try' | 'in_progress' | 'done' | 'abandoned';
 
@@ -158,13 +158,25 @@ export type BookRow = ShelfRowBase & {
   progressPercent: number;
 };
 export type WishlistRow = ShelfRowBase & { price: string | null; description: string | null; source: string | null };
+export type PlaceRow = ShelfRowBase & {
+  address: string | null;
+  rating: string | null;
+  price: string | null;
+  kind: string | null;
+  latitude: string | null;
+  longitude: string | null;
+};
+export type RestaurantRow = PlaceRow & { cuisine: string | null };
+
+export type PlaceDetail = { type: 'place'; item: PlaceRow } | { type: 'restaurant'; item: RestaurantRow };
 
 /** `GET /api/shelves/:type/:id` (web `ShelfDetail`). */
 export type ShelfDetail =
   | { type: 'movie'; item: MovieRow; genres: string[] }
   | { type: 'tv'; item: ShowRow; genres: string[]; episodesTicked: number }
   | { type: 'book'; item: BookRow; genres: string[] }
-  | { type: 'wishlist'; item: WishlistRow };
+  | { type: 'wishlist'; item: WishlistRow }
+  | PlaceDetail;
 
 export type ShelfDuplicate = { id: string; title: string; status: string };
 
@@ -173,5 +185,17 @@ export type SeasonRow = { season: number; name: string; episodeCount: number; wa
 export type ShowSeasons = { seasons: SeasonRow[]; hasTmdb: boolean; watchedTotal: number; unmatched: number };
 
 export type LookupResult = { title: string; imageUrl?: string; link?: string; metadata: Record<string, string> };
+/** Lookup providers that need a server key; the UI hides the ones that are off. */
+export type LookupStatus = { places: boolean };
+/** One Google Places hit. Shown while adding and never stored: Google lets apps keep only the place ID. */
+export type PlaceResult = {
+  placeId: string;
+  name: string;
+  address: string | null;
+  /** "Ramen restaurant", "Museum". */
+  kind: string | null;
+  /** Third-party data providers Google requires to be credited. */
+  attributions: { provider: string; uri: string | null }[];
+};
 export type WatchProvider = { name: string; logo?: string };
 export type CountryWatch = { code: string; name: string; streaming: WatchProvider[]; rent: WatchProvider[]; link?: string };

@@ -16,7 +16,7 @@ import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import { storage } from '@/lib/storage';
 import { filterByService, guessCountry, regionName } from '@/lib/watch';
-import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, hasDetail, statusFilters, statusText } from '@/lib/shelves';
+import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, emptyShelfHint, hasDetail, statusFilters, statusText } from '@/lib/shelves';
 
 export default function ShelvesScreen() {
   return (
@@ -114,7 +114,7 @@ function Shelves() {
             <Empty
               icon="albums-outline"
               title={q || status ? 'No matches' : 'Empty shelf'}
-              hint={q || status ? 'Try a different search or filter.' : 'Tap + to look something up and add it.'}
+              hint={q || status ? 'Try a different search or filter.' : emptyShelfHint(tab)}
             />
           )
         }

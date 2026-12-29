@@ -8,6 +8,7 @@ import { Spacing } from '@/constants/theme';
 import { useShelfMutations } from '@/hooks/use-shelves';
 import { describeError } from '@/lib/api/errors';
 import type { BookRow } from '@/lib/api/types';
+import { changedFields } from '@/lib/changed-fields';
 
 type Props = { visible: boolean; book: BookRow; onClose: () => void };
 
@@ -25,7 +26,9 @@ const toInt = (s: string) => {
   return Number.isFinite(n) ? n : null;
 };
 
-function Fields({ book, onClose }: { book: BookRow; onClose: () => void }) {
+function Fields({ book: latest, onClose }: { book: BookRow; onClose: () => void }) {
+  // As it was on opening: the page may refetch it while the form is open.
+  const [book] = useState(latest);
   const { bookEdit, fillOverview } = useShelfMutations();
   const [title, setTitle] = useState(book.title);
   const [author, setAuthor] = useState(book.author ?? '');
@@ -37,11 +40,27 @@ function Fields({ book, onClose }: { book: BookRow; onClose: () => void }) {
   const pages_ = toInt(pages);
   const valid = title.trim().length > 0 && (year.trim() === '' || (year_ != null && year_ >= 1 && year_ <= 3000)) && (pages.trim() === '' || (pages_ != null && pages_ >= 1));
 
-  const save = () =>
-    bookEdit.mutate(
-      { id: book.id, title: title.trim(), author: author.trim() || null, publishYear: year.trim() ? year_ : null, pageCount: pages.trim() ? pages_ : null, overview: overview.trim() || null },
-      { onSuccess: onClose, onError: (e) => Alert.alert("Couldn't save", describeError(e)) },
+  const save = () => {
+    // Only what was changed here, so edits made elsewhere to the rest are kept.
+    const fields = changedFields(
+      {
+        title: book.title.trim(),
+        author: book.author?.trim() || null,
+        publishYear: book.publishYear,
+        pageCount: book.pageCount,
+        overview: book.overview?.trim() || null,
+      },
+      {
+        title: title.trim(),
+        author: author.trim() || null,
+        publishYear: year_,
+        pageCount: pages_,
+        overview: overview.trim() || null,
+      },
     );
+    if (Object.keys(fields).length === 0) return onClose();
+    bookEdit.mutate({ id: book.id, fields }, { onSuccess: onClose, onError: (e) => Alert.alert("Couldn't save", describeError(e)) });
+  };
 
   const fetchOverview = () =>
     fillOverview.mutate(book.id, {
