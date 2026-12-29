@@ -1,5 +1,5 @@
 import type { NewShelfItem } from '@/lib/api/shelves';
-import type { ItemStatus, ShelfTab } from '@/lib/api/types';
+import type { EpisodeRow, ItemStatus, ShelfTab } from '@/lib/api/types';
 import type { PlaceTab } from '@/lib/places';
 
 /** Route segment per shelf — same paths as the web app (`/shelves/movies/:id`, …). */
@@ -79,6 +79,10 @@ export function toNewShelfItem(form: AddForm, status: 'to_try' | 'done'): NewShe
     status,
   };
 }
+
+/** A season's episodes with one set to `watched`, whatever it was before. */
+export const withWatched = (episodes: EpisodeRow[] | undefined, number: number, watched: boolean) =>
+  episodes?.map((e) => (e.number === number ? { ...e, watched } : e));
 
 /** What to do about a shelf with nothing on it. */
 export function emptyShelfHint(tab: ShelfTab): string {

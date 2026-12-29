@@ -79,8 +79,9 @@ export const shelvesApi = {
   tv: {
     seasons: (id: string) => http.get<ShowSeasons>(`${show(id)}/seasons`),
     episodes: (id: string, season: number) => http.get<EpisodeRow[]>(`${show(id)}/seasons/${seg(season)}`),
-    toggleEpisode: (id: string, season: number, number: number) =>
-      http.post<{ watched: boolean; links?: LinkOutcome }>(`${show(id)}/episodes/toggle`, { season, number }),
+    /** `watched` is how it should end up, so two people ticking at once agree. Older servers ignore it and flip. */
+    toggleEpisode: (id: string, season: number, number: number, watched: boolean) =>
+      http.post<{ watched: boolean; links?: LinkOutcome }>(`${show(id)}/episodes/toggle`, { season, number, watched }),
     setSeasonWatched: (id: string, season: number, numbers: number[], watched: boolean) =>
       http.put<LinksResult>(`${show(id)}/seasons/${seg(season)}`, { numbers, watched }),
     setWatched: (id: string, watched: boolean) => http.put<LinksResult>(`${show(id)}/watched`, { watched }),

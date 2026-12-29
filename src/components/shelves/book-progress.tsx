@@ -12,9 +12,9 @@ import type { BookRow } from '@/lib/api/types';
 import { ShelfBar } from './shelf-bar';
 
 /** Page or percent progress for a book, with steppers and a one-time page-count lookup. */
-export function BookProgress({ book }: { book: BookRow }) {
+export function BookProgress({ book, shared = false }: { book: BookRow; shared?: boolean }) {
   const theme = useTheme();
-  const { bookProgress } = useShelfMutations();
+  const { bookProgress } = useShelfMutations(shared);
   const lookup = useBookPageCount(book.id, book.pageCount == null);
   const [mode, setMode] = useState<'pages' | 'percent'>(book.pageCount ? 'pages' : 'percent');
   const [page, setPage] = useState(book.currentPage != null ? String(book.currentPage) : '');

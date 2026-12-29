@@ -1,22 +1,30 @@
-import { router, type Href } from 'expo-router';
-import { memo, useMemo, useState } from 'react';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Cover } from '@/components/cover';
 import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, Field, IconButton, ProgressBar, Screen } from '@/components/ui';
+import { SharedCover } from '@/components/shelves/shared-cover';
+import { NewSharedShelfSheet, ShelfSwitcher } from '@/components/shelves/shared-shelf-parts';
+import { SharedWishSheet } from '@/components/shelves/shared-wish-sheet';
+import { showToast } from '@/components/toast';
+import { Button, Chip, ChipRow, Empty, Field, IconButton, ProgressBar, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
+import { useForgetShelf, useSharedShelf, useSharedShelves } from '@/hooks/use-shared-shelves';
 import { useShelfItemActions } from '@/hooks/use-shelf-item-actions';
 import { WatchFilterSheet } from '@/components/shelves/watch-filter';
 import { useShelfCounts, useShelfItems, useWatchProvidersBatch } from '@/hooks/use-shelves';
+import { useShowing } from '@/hooks/use-showing';
 import { useTheme } from '@/hooks/use-theme';
+import { isApiError } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
+import { sharedWithText, shelfIdFrom, switcherFor } from '@/lib/shelf-sharing';
 import { storage } from '@/lib/storage';
 import { filterByService, guessCountry, regionName } from '@/lib/watch';
-import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, emptyShelfHint, hasDetail, statusFilters, statusText } from '@/lib/shelves';
+import { SHELF_SEGMENTS, SHELF_TABS, defaultStatus, emptyShelfHint, hasDetail, statusFilters, statusText, tabFromSegment } from '@/lib/shelves';
 
 export default function ShelvesScreen() {
   return (
@@ -27,16 +35,36 @@ export default function ShelvesScreen() {
 }
 
 function Shelves() {
-  const [tab, setTab] = useState<ShelfTab>('movie');
-  const [status, setStatus] = useState<ItemStatus | null>(defaultStatus('movie'));
+  // The shelf on show lives in the route, so joining or making one can open it (web `?shelf=`).
+  const params = useLocalSearchParams<{ tab?: string; shelf?: string }>();
+  const navigation = useNavigation<{ setParams: (params: { tab?: ShelfTab; shelf: string }) => void }>();
+  /** Set when this is a shared shelf. */
+  const shelfId = shelfIdFrom(params.shelf);
+  const sharedQuery = useSharedShelf(shelfId);
+  const shared = (shelfId && sharedQuery.data) || null;
+  const tab = shared?.type ?? tabFromSegment(params.tab) ?? 'movie';
+  /** A wish opened from a shared shelf. */
+  const [wish, setWish] = useState<string | null>(null);
+  const [status, setStatus] = useState<ItemStatus | null>(defaultStatus(tab));
+  const place = `${tab}:${shelfId ?? ''}`;
+  const [lastPlace, setLastPlace] = useState(place);
+  if (place !== lastPlace) {
+    setLastPlace(place);
+    setStatus(defaultStatus(tab));
+    setWish(null);
+  }
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
 
   const counts = useShelfCounts();
-  const list = useShelfItems(tab, status, q);
-  const actions = useShelfItemActions(tab);
+  const sharedShelves = useSharedShelves();
+  const list = useShelfItems(tab, status, q, shelfId);
+  const actions = useShelfItemActions(tab, shelfId ? (shared?.name ?? 'this shelf') : undefined);
   const pages = list.data?.pages;
-  const all = useMemo(() => pages?.flat() ?? [], [pages]);
+  // Someone adding to a shared shelf between two pages can push a row onto both.
+  const all = useMemo(() => [...new Map(pages?.flat().map((i) => [i.id, i])).values()], [pages]);
+  const [creating, setCreating] = useState(false);
+  const [pulling, setPulling] = useState(false);
 
   // "Where to watch" is per device: one country, and one service per movie/tv shelf.
   const watchable = tab === 'movie' || tab === 'tv';
@@ -61,15 +89,37 @@ function Shelves() {
   };
   const label = SHELF_TABS.find((t) => t.tab === tab)!.label;
 
-  const switchTab = (t: ShelfTab) => {
-    setTab(t);
-    setStatus(defaultStatus(t));
-  };
+  const ownName = `My ${label.toLowerCase()}`;
+  const switcher = switcherFor(sharedShelves.data, tab, shelfId);
+  const pickShelf = (id: string | undefined) => navigation.setParams({ tab, shelf: id ?? '' });
+  const total = shelfId ? shared?.itemCount : counts.data?.[tab];
+  const narrowed = q !== '' || (status !== null && total !== 0);
+
+  const showing = useShowing();
+  const forget = useForgetShelf();
+  /** Gone, or no longer shared with you. An old copy may still be in hand, so ask the errors first. */
+  const lost = shelfId != null && (sharedQuery.data === null || isApiError(list.error, 404));
+  useEffect(() => {
+    if (!lost || !showing) return;
+    navigation.setParams({ tab, shelf: '' });
+    forget(shelfId);
+    showToast('That shelf was deleted, or isn’t shared with you any more.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per lost shelf; the rest is stable or new each render
+  }, [lost, showing, shelfId]);
 
   const refresh = () => {
-    void counts.refetch();
-    void list.refetch();
+    setPulling(true);
+    const asked = [list.refetch(), counts.refetch(), sharedShelves.refetch(), ...(shelfId ? [sharedQuery.refetch()] : [])];
+    void Promise.allSettled(asked).then(() => setPulling(false));
   };
+
+  const open = useCallback(
+    (item: ShelfCard) => {
+      if (!hasDetail(tab)) return setWish(item.id);
+      router.push({ pathname: '/shelves/[kind]/[id]', params: { kind: SHELF_SEGMENTS[tab], id: item.id, ...(shelfId ? { shelf: shelfId } : {}) } });
+    },
+    [tab, shelfId],
+  );
 
   return (
     <Screen
@@ -78,15 +128,52 @@ function Shelves() {
         <IconButton
           name="add-circle-outline"
           label={`Add to ${label}`}
-          onPress={() => router.push({ pathname: '/shelves/add', params: { tab } })}
+          onPress={() => router.push({ pathname: '/shelves/add', params: shelfId ? { tab, shelf: shelfId } : { tab } })}
         />
       }>
       <ChipRow>
         {SHELF_TABS.map((t) => {
           const n = counts.data?.[t.tab];
-          return <Chip key={t.tab} label={n == null ? t.label : `${t.label} · ${n}`} selected={tab === t.tab} onPress={() => switchTab(t.tab)} />;
+          return <Chip key={t.tab} label={n == null ? t.label : `${t.label} · ${n}`} selected={tab === t.tab} onPress={() => tab !== t.tab && navigation.setParams({ tab: t.tab, shelf: '' })} />;
         })}
       </ChipRow>
+      {switcher.show ? (
+        <ShelfSwitcher
+          ownName={ownName}
+          shelves={switcher.shelves}
+          current={shelfId}
+          canCreate={switcher.canCreate}
+          onPick={pickShelf}
+          onJoin={() => router.push('/shelves/join')}
+          onCreate={() => setCreating(true)}
+        />
+      ) : null}
+      {shared ? (
+        <View style={styles.about}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>
+            {!shared.sharingOn ? (
+              'Only you can see this shelf, because sharing is switched off for your account.'
+            ) : shared.memberCount > 1 ? (
+              <>
+                <ThemedText type="smallBold">{sharedWithText(shared.members)}</ThemedText> see and change everything here: the same notes, the same
+                progress.
+              </>
+            ) : (
+              'Only you can see this shelf so far. Invite people to share it.'
+            )}
+          </ThemedText>
+          <Button
+            kind="plain"
+            icon="people-outline"
+            label={shared.role === 'owner' ? 'Invite' : 'People'}
+            onPress={() => router.push({ pathname: '/shelves/shared/[id]', params: { id: shared.id, tab } })}
+          />
+        </View>
+      ) : switcher.show && !shelfId ? (
+        <ThemedText type="caption" themeColor="textSecondary" style={styles.only}>
+          Only you can see this shelf.
+        </ThemedText>
+      ) : null}
       <View style={styles.search}>
         <Field placeholder={`Search ${label.toLowerCase()}`} value={query} onChangeText={setQuery} clearButtonMode="while-editing" returnKeyType="search" />
       </View>
@@ -102,24 +189,35 @@ function Shelves() {
         keyExtractor={(i) => i.id}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={items.length ? undefined : styles.grow}
-        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={refresh} />}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
         onEndReachedThreshold={0.5}
         onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
         ListEmptyComponent={
           list.isPending ? (
             <Empty icon="hourglass-outline" title="Loading…" />
           ) : list.error ? (
-            <Empty icon="cloud-offline-outline" title="Could not load this shelf" hint={describeError(list.error)} />
+            <View style={styles.flex}>
+              <Empty icon="cloud-offline-outline" title="Could not load this shelf" hint={describeError(list.error)} />
+              <Button label="Try again" kind="plain" onPress={refresh} disabled={list.isFetching} style={styles.retry} />
+            </View>
           ) : (
             <Empty
               icon="albums-outline"
-              title={q || status ? 'No matches' : 'Empty shelf'}
-              hint={q || status ? 'Try a different search or filter.' : emptyShelfHint(tab)}
+              title={narrowed ? 'No matches' : 'Empty shelf'}
+              hint={narrowed ? 'Try a different search or filter.' : emptyShelfHint(tab)}
             />
           )
         }
         renderItem={({ item }) => (
-          <Row tab={tab} item={item} busy={actions.isBusy(item.id)} onSetDone={actions.setDone} onRemove={actions.remove} />
+          <Row
+            tab={tab}
+            shared={shelfId != null}
+            item={item}
+            busy={actions.isBusy(item.id)}
+            onOpen={open}
+            onSetDone={actions.setDone}
+            onRemove={actions.remove}
+          />
         )}
       />
       <WatchFilterSheet
@@ -132,21 +230,35 @@ function Shelves() {
         onCountry={setCountry}
         onService={setService}
       />
+      <NewSharedShelfSheet
+        visible={creating}
+        type={tab}
+        onClose={() => setCreating(false)}
+        onCreated={(id) => {
+          setCreating(false);
+          pickShelf(id);
+        }}
+      />
+      <SharedWishSheet id={shelfId ? wish : null} shelfName={shared?.name ?? 'this shelf'} onClose={() => setWish(null)} />
     </Screen>
   );
 }
 
 type RowProps = {
   tab: ShelfTab;
+  shared: boolean;
   item: ShelfCard;
   busy: boolean;
+  onOpen: (item: ShelfCard) => void;
   onSetDone: (item: ShelfCard, done: boolean) => void;
   onRemove: (item: ShelfCard) => void;
 };
 
-const Row = memo(function Row({ tab, item, busy, onSetDone, onRemove }: RowProps) {
+const Row = memo(function Row({ tab, shared, item, busy, onOpen, onSetDone, onRemove }: RowProps) {
   const theme = useTheme();
-  const detail = hasDetail(tab);
+  // On a shared shelf a wish opens too, to show who added it and their notes.
+  const detail = shared || hasDetail(tab);
+  const Art = shared ? SharedCover : Cover;
   const done = item.status === 'done';
   const sub = item.subtitle ?? (item.year ? String(item.year) : null);
 
@@ -168,10 +280,10 @@ const Row = memo(function Row({ tab, item, busy, onSetDone, onRemove }: RowProps
       <Pressable
         accessibilityRole="button"
         accessibilityHint={detail ? 'Opens details. Long press to remove.' : 'Long press to remove'}
-        onPress={detail ? () => router.push(`/shelves/${SHELF_SEGMENTS[tab]}/${item.id}` as Href) : undefined}
+        onPress={detail ? () => onOpen(item) : undefined}
         onLongPress={() => onRemove(item)}
         style={({ pressed }) => [styles.main, { opacity: pressed && detail ? 0.6 : 1 }]}>
-        <Cover item={item} width={44} dimmed={item.status === 'abandoned'} />
+        <Art item={item} width={44} dimmed={item.status === 'abandoned'} />
         <View style={styles.text}>
           <ThemedText type="serif" numberOfLines={2}>
             {item.title}
@@ -199,7 +311,11 @@ const Row = memo(function Row({ tab, item, busy, onSetDone, onRemove }: RowProps
 });
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   grow: { flexGrow: 1 },
+  retry: { alignSelf: 'center', marginBottom: Spacing.five },
+  about: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
+  only: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
   search: { paddingHorizontal: Spacing.three },
   text: { flex: 1, gap: Spacing.one },
   row: {

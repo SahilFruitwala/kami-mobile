@@ -2,11 +2,14 @@ import type { BookCsvSource, GoodreadsBook } from '@/lib/goodreads';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { announceLinks, linkKeys } from '@/hooks/use-reading-links';
+import { LIVE, useShowing } from '@/hooks/use-showing';
 import { lookupApi } from '@/lib/api/lookup';
+import { sharedShelvesApi } from '@/lib/api/shared-shelves';
 import { shelvesApi, type BookEdit, type BookProgress, type NewShelfItem, type PlaceEdit } from '@/lib/api/shelves';
-import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
+import type { LinkOutcome } from '@/lib/api/reading-links';
+import type { EpisodeRow, ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
 import type { PlaceTab } from '@/lib/places';
-import { isPlaceTab } from '@/lib/shelves';
+import { isPlaceTab, withWatched } from '@/lib/shelves';
 import { serverReady } from '@/lib/server-ready';
 
 export const shelfKeys = {
@@ -17,6 +20,11 @@ export const shelfKeys = {
   seasons: (id: string) => ['shelves', 'seasons', id] as const,
   episodes: (id: string, season: number) => ['shelves', 'episodes', id, season] as const,
   pageCount: (id: string) => ['shelves', 'page-count', id] as const,
+  shared: () => ['shelves', 'shared'] as const,
+  /** One shared shelf. Its items and activity sit under it, so losing it drops them all. */
+  sharedShelf: (id: string) => ['shelves', 'shared-shelf', id] as const,
+  sharedItems: (id: string, status: ItemStatus | null, query: string) => ['shelves', 'shared-shelf', id, 'items', status, query] as const,
+  sharedActivity: (id: string, limit: number) => ['shelves', 'shared-shelf', id, 'activity', limit] as const,
 };
 
 /** Title / link lookups (TMDB, Open Library, link previews). Kept apart from `shelves` so writes don't refetch them. */
@@ -35,20 +43,36 @@ const EPISODES_STALE = 60 * 60_000;
 
 export const useShelfCounts = () => useQuery({ queryKey: shelfKeys.counts(), queryFn: shelvesApi.counts, enabled: serverReady });
 
-export function useShelfItems(tab: ShelfTab, status: ItemStatus | null, query: string) {
+/** Your own shelf, or with `shelfId` a shared one. */
+export function useShelfItems(tab: ShelfTab, status: ItemStatus | null, query: string, shelfId?: string) {
+  const showing = useShowing();
+  const queryKey: readonly unknown[] = shelfId ? shelfKeys.sharedItems(shelfId, status, query) : shelfKeys.list(tab, status, query);
   return useInfiniteQuery({
-    queryKey: shelfKeys.list(tab, status, query),
+    ...(shelfId ? { ...LIVE, subscribed: showing } : {}),
+    queryKey,
     enabled: serverReady,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => shelvesApi.list(tab, { status: status ?? undefined, query, limit: PAGE, offset: pageParam }),
+    queryFn: ({ pageParam }) => {
+      const page = { status: status ?? undefined, query, limit: PAGE, offset: pageParam };
+      return shelfId ? sharedShelvesApi.items(shelfId, page) : shelvesApi.list(tab, page);
+    },
     getNextPageParam: (last: ShelfCard[], all) => (last.length < PAGE ? undefined : all.length * PAGE),
     // Keep the last results while filtering, but never show one shelf's items on another.
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === tab ? prev : undefined),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === queryKey[1] && prevQuery?.queryKey[2] === queryKey[2] ? prev : undefined),
   });
 }
 
 export function useShelfDetail(tab: ShelfTab, id: string) {
-  return useQuery({ queryKey: shelfKeys.detail(tab, id), queryFn: () => shelvesApi.get(tab, id), enabled: serverReady && !!id });
+  const showing = useShowing();
+  return useQuery({
+    queryKey: shelfKeys.detail(tab, id),
+    queryFn: () => shelvesApi.get(tab, id),
+    enabled: serverReady && !!id,
+    subscribed: showing,
+    // `LIVE` once it turns out to be on a shared shelf.
+    staleTime: (q) => (q.state.data?.shelf ? LIVE.staleTime : 60_000),
+    refetchInterval: (q) => (q.state.data?.shelf ? LIVE.refetchInterval : false),
+  });
 }
 
 export function useLookup(tab: ShelfTab, query: string) {
@@ -99,16 +123,24 @@ export function useWatchProvidersBatch(kind: 'movie' | 'tv', tmdbIds: string[], 
   });
 }
 
-export function useShowSeasons(id: string) {
-  return useQuery({ queryKey: shelfKeys.seasons(id), queryFn: () => shelvesApi.tv.seasons(id), enabled: serverReady, staleTime: EPISODES_STALE });
+/** `shared`: the series is on a shared shelf, so others tick it too. */
+export function useShowSeasons(id: string, shared = false) {
+  const showing = useShowing();
+  return useQuery({
+    queryKey: shelfKeys.seasons(id),
+    queryFn: () => shelvesApi.tv.seasons(id),
+    enabled: serverReady,
+    ...(shared ? { ...LIVE, subscribed: showing } : { staleTime: EPISODES_STALE }),
+  });
 }
 
-export function useSeasonEpisodes(id: string, season: number | null) {
+export function useSeasonEpisodes(id: string, season: number | null, shared = false) {
+  const showing = useShowing();
   return useQuery({
     queryKey: shelfKeys.episodes(id, season ?? -1),
     queryFn: () => shelvesApi.tv.episodes(id, season!),
     enabled: serverReady && season != null,
-    staleTime: EPISODES_STALE,
+    ...(shared ? { ...LIVE, subscribed: showing } : { staleTime: EPISODES_STALE }),
   });
 }
 
@@ -129,9 +161,10 @@ export function useBookPageCount(id: string, enabled: boolean) {
 }
 
 /** Mark a whole season watched or unwatched. Reads its episode numbers through the cache, then sends them. */
-export function useMarkSeason(id: string) {
+export function useMarkSeason(id: string, shared = false) {
   const qc = useQueryClient();
   return useMutation({
+    meta: { errorTitle: "Couldn't update episodes" },
     mutationFn: async ({ season, watched }: { season: number; watched: boolean }) => {
       const episodes = await qc.fetchQuery({
         queryKey: shelfKeys.episodes(id, season),
@@ -140,7 +173,7 @@ export function useMarkSeason(id: string) {
       });
       return shelvesApi.tv.setSeasonWatched(id, season, episodes.map((e) => e.number), watched);
     },
-    onSuccess: (res) => announceLinks(qc, id, res?.links),
+    onSuccess: (res) => (shared ? undefined : announceLinks(qc, id, res?.links)),
     onSettled: () => invalidateShelves(qc),
   });
 }
@@ -148,67 +181,87 @@ export function useMarkSeason(id: string) {
 /** Read a product page for the wishlist (title, image, price…); null when nothing usable was found. */
 export const useLinkPreview = () => useMutation({ mutationFn: (url: string) => lookupApi.link(url) });
 
-export function useShelfMutations() {
+/** `shared`: the items are on a shared shelf, which never moves anyone's habits, so no links are announced. */
+export function useShelfMutations(shared = false) {
   const qc = useQueryClient();
   const refresh = () => invalidateShelves(qc);
+  const announce = (id: string, links: LinkOutcome | undefined) => {
+    if (!shared) announceLinks(qc, id, links);
+  };
+  // A write to a shared shelf most likely failed because it changed, or isn't yours any more: look again.
+  const onError = () => {
+    if (shared) void refresh();
+  };
 
   return {
     add: useMutation({
-      mutationFn: ({ tab, ...input }: NewShelfItem & { tab: ShelfTab }) => shelvesApi.add(tab, input),
+      mutationFn: ({ tab, shelfId, ...input }: NewShelfItem & { tab: ShelfTab; shelfId?: string }) =>
+        shelfId ? sharedShelvesApi.add(shelfId, input) : shelvesApi.add(tab, input),
+      onError,
       onSuccess: refresh,
     }),
     duplicates: useMutation({
-      mutationFn: (v: { tab: ShelfTab; title: string; tmdbId?: string }) => shelvesApi.duplicates(v.tab, v.title, v.tmdbId),
+      mutationFn: (v: { tab: ShelfTab; shelfId?: string; title: string; tmdbId?: string }) =>
+        v.shelfId ? sharedShelvesApi.duplicates(v.shelfId, v.title, v.tmdbId) : shelvesApi.duplicates(v.tab, v.title, v.tmdbId),
     }),
     setStatus: useMutation({
       mutationFn: (v: { tab: ShelfTab; id: string; status: ItemStatus }) => shelvesApi.setStatus(v.tab, v.id, v.status),
+      onError,
       onSuccess: (res, v) => {
         // Finishing something can complete a linked milestone, and a movie can tick a habit.
-        if (v.tab !== 'wishlist') announceLinks(qc, v.id, res.links);
+        if (v.tab !== 'wishlist') announce(v.id, res.links);
         return refresh();
       },
     }),
     remove: useMutation({
       mutationFn: (v: { tab: ShelfTab; id: string }) => shelvesApi.remove(v.tab, v.id),
+      onError,
       onSuccess: () => {
         // Its links went with it, so habits stop listing it.
-        void qc.invalidateQueries({ queryKey: linkKeys.all });
+        if (!shared) void qc.invalidateQueries({ queryKey: linkKeys.all });
         return refresh();
       },
     }),
     showWatched: useMutation({
       mutationFn: (v: { id: string; watched: boolean }) => shelvesApi.tv.setWatched(v.id, v.watched),
+      onError,
       onSuccess: (res, v) => {
-        announceLinks(qc, v.id, res?.links);
+        announce(v.id, res?.links);
         return refresh();
       },
     }),
     toggleEpisode: useMutation({
-      mutationFn: (v: { id: string; season: number; number: number }) => shelvesApi.tv.toggleEpisode(v.id, v.season, v.number),
+      meta: { errorTitle: "Couldn't update episodes" },
+      mutationFn: (v: { id: string; season: number; number: number; watched: boolean }) =>
+        shelvesApi.tv.toggleEpisode(v.id, v.season, v.number, v.watched),
       // Tick instantly; the refetch reconciles counts.
-      onMutate: (v) =>
-        qc.setQueryData(shelfKeys.episodes(v.id, v.season), (old: Awaited<ReturnType<typeof shelvesApi.tv.episodes>> | undefined) =>
-          old?.map((e) => (e.number === v.number ? { ...e, watched: !e.watched } : e)),
-        ),
-      onSuccess: (res, v) => announceLinks(qc, v.id, res.links),
+      onMutate: async (v) => {
+        await qc.cancelQueries({ queryKey: shelfKeys.episodes(v.id, v.season) });
+        qc.setQueryData<EpisodeRow[]>(shelfKeys.episodes(v.id, v.season), (old) => withWatched(old, v.number, v.watched));
+      },
+      onError: (_err, v) => qc.setQueryData<EpisodeRow[]>(shelfKeys.episodes(v.id, v.season), (old) => withWatched(old, v.number, !v.watched)),
+      onSuccess: (res, v) => announce(v.id, res.links),
       onSettled: refresh,
     }),
     seasonWatched: useMutation({
+      meta: { errorTitle: "Couldn't update episodes" },
       mutationFn: (v: { id: string; season: number; numbers: number[]; watched: boolean }) =>
         shelvesApi.tv.setSeasonWatched(v.id, v.season, v.numbers, v.watched),
-      onSuccess: (res, v) => announceLinks(qc, v.id, res?.links),
+      onSuccess: (res, v) => announce(v.id, res?.links),
       onSettled: refresh,
     }),
-    bookEdit: useMutation({ mutationFn: (v: { id: string; fields: BookEdit }) => shelvesApi.books.update(v.id, v.fields), onSuccess: refresh }),
+    bookEdit: useMutation({ mutationFn: (v: { id: string; fields: BookEdit }) => shelvesApi.books.update(v.id, v.fields), onSuccess: refresh, onError }),
     placeEdit: useMutation({
       mutationFn: (v: { tab: PlaceTab; id: string; fields: PlaceEdit }) => shelvesApi.places.update(v.tab, v.id, v.fields),
+      onError,
       onSuccess: refresh,
     }),
     fillOverview: useMutation({ mutationFn: (id: string) => shelvesApi.books.fillOverview(id), onSuccess: refresh }),
     bookProgress: useMutation({
       mutationFn: ({ id, ...progress }: BookProgress & { id: string }) => shelvesApi.books.setProgress(id, progress),
+      onError,
       onSuccess: (res, v) => {
-        announceLinks(qc, v.id, res.links);
+        announce(v.id, res.links);
         return refresh();
       },
     }),
