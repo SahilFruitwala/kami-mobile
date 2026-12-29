@@ -31,6 +31,33 @@ const absolute = (value: string, base: string) => {
   }
 };
 
+/** Point an image at its address, or leave it to the native side to load. False when the address is unusable. */
+function setImageSource(img: Element, raw: string, articleUrl: string, apiOrigin: string, nativeImages: boolean): boolean {
+  // The app's own image proxy needs the session token, which only the native side can attach.
+  if (raw.startsWith('/api/') || (apiOrigin && raw.startsWith(`${apiOrigin}/api/`))) {
+    img.setAttribute('data-kami-src', raw.startsWith('/') ? `${apiOrigin}${raw}` : raw);
+    return true;
+  }
+  const src = raw && absolute(raw, articleUrl);
+  if (src && nativeImages && /^https?:/i.test(src)) {
+    // If the device can't fetch it (too large, not an image…), the page may still load it directly.
+    img.setAttribute('data-kami-src', src);
+    img.setAttribute('data-kami-direct', '');
+  } else if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
+  else return false;
+  return true;
+}
+
+/**
+ * The picture above the article, or '' when there is none or the text already opens with an image.
+ * Same rule as the web's `reader-view.tsx` (`hasLeadImage`); keep in sync.
+ */
+export function prepareHero(heroImage: string | null, html: string, articleUrl: string, apiOrigin: string, nativeImages = false): string {
+  if (!heroImage || /<img\b/i.test(html.slice(0, 1200))) return '';
+  const img = new DOMParser().parseFromString('<img alt="" decoding="async">', 'text/html').querySelector('img')!;
+  return setImageSource(img, heroImage, articleUrl, apiOrigin, nativeImages) ? img.outerHTML : '';
+}
+
 /**
  * `nativeImages`: hand every remote image to the native side (`data-kami-src`), which serves it from
  * the on-device image store — so pictures show offline. Otherwise only KAMI proxy images go native.
@@ -61,20 +88,7 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
     img.removeAttribute('height');
     img.setAttribute('loading', 'lazy');
     img.setAttribute('decoding', 'async');
-    if (!raw) return img.remove();
-    // The app's own image proxy needs the session token, which only the native side can attach.
-    if (raw.startsWith('/api/') || (apiOrigin && raw.startsWith(`${apiOrigin}/api/`))) {
-      img.setAttribute('data-kami-src', raw.startsWith('/') ? `${apiOrigin}${raw}` : raw);
-      return;
-    }
-    const src = absolute(raw, articleUrl);
-    if (src && nativeImages && /^https?:/i.test(src)) {
-      // If the device can't fetch it (too large, not an image…), the page may still load it directly.
-      img.setAttribute('data-kami-src', src);
-      img.setAttribute('data-kami-direct', '');
-    }
-    else if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
-    else img.remove();
+    if (!setImageSource(img, raw, articleUrl, apiOrigin, nativeImages)) img.remove();
   });
 
   const blocks: string[] = [];
@@ -200,6 +214,13 @@ export function paintHighlights(root: Element, highlights: PaintableHighlight[])
   const sorted = [...highlights].sort((a, b) => b.text.length - a.text.length);
   const passes = root.querySelector(IMAGE_TEXT) ? PASSES : [''];
   for (const h of sorted) if (h.text.trim()) passes.some((without) => wrapQuote(root, h.text, h.id, h.color, without));
+}
+
+/** Where a highlight starts on the page: its first visible mark. Null when its text isn't in the article. */
+export function highlightNode(root: Element | null, id: string): Element | null {
+  const marks = [...(root?.querySelectorAll('mark[data-hid]') ?? [])].filter((m) => m.getAttribute('data-hid') === id);
+  // The "Text in image" heading beside a switch is never shown.
+  return marks.find((m) => !m.closest(PAIRED_HEADING)) ?? marks[0]?.closest(IMAGE_TEXT) ?? null;
 }
 
 /* ---------- selection ---------- */

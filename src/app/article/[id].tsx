@@ -12,7 +12,7 @@ import { DetailsSheet } from '@/components/reader/details-sheet';
 import { FOCUS_DOCK_SPACE, FocusDock } from '@/components/reader/focus-dock';
 import { GistSheet } from '@/components/reader/gist-sheet';
 import { HighlightPanel } from '@/components/reader/highlight-panel';
-import ReaderBody, { type EndAction, type ReaderLook } from '@/components/reader/reader-body';
+import ReaderBody, { type EndAction, type Jump, type ReaderLook } from '@/components/reader/reader-body';
 import { ReaderHeader, type ListenButton } from '@/components/reader/reader-header';
 import { TypographySheet } from '@/components/reader/typography-sheet';
 import { useBodyFetch } from '@/components/reader/use-body-fetch';
@@ -26,6 +26,7 @@ import { useAiStatus, useAutoTidy } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
 import { useNarration } from '@/hooks/use-narration';
+import { useNextArticle } from '@/hooks/use-next-article';
 import { ThemeOverride } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
 import type { Highlight } from '@/lib/api/types';
@@ -98,7 +99,9 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const [contents, setContents] = useState(false);
   const [headings, setHeadings] = useState<TocEntry[]>([]);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
-  const [jump, setJump] = useState<{ id: string; nonce: number } | null>(null);
+  const [jump, setJump] = useState<Jump | null>(null);
+  const jumpTo = (kind: Jump['kind'], target: string) => setJump((j) => ({ kind, id: target, nonce: (j?.nonce ?? 0) + 1 }));
+  const next = useNextArticle(item.id);
   const ai = useAiStatus();
   useAutoTidy(item, ai.enabled);
   const [readFraction, setReadFraction] = useState(savedProgress);
@@ -198,7 +201,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
 
   /* ---------- page wiring: stable callbacks that read the latest state ---------- */
 
-  const latest = useLatest({ item, panelOpen, noteOpen, openHighlight, closePanel, focus });
+  const latest = useLatest({ item, panelOpen, noteOpen, openHighlight, closePanel, focus, next });
 
   const page = useMemo(
     () => ({
@@ -233,11 +236,17 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
       },
       onHeadings: async (entries: TocEntry[]) => setHeadings(entries),
       onActiveHeading: async (hid: string | null) => setActiveHeading(hid),
+      onJumpMissed: async () => showToast('That highlight is no longer in the text'),
       onEndAction: async (action: EndAction) => {
-        const it = latest.current.item;
-        if (action === 'archive') {
+        const { item: it, next: following } = latest.current;
+        const open = following && ({ pathname: '/article/[id]', params: { id: following.id } } as const);
+        if (action === 'next') {
+          if (open) router.replace(open);
+        } else if (action === 'archive') {
           await setArchived([it.id], !it.archived);
-          if (!it.archived) router.back();
+          if (it.archived) return;
+          router.back();
+          if (open) showToast(`Archived. ${following.label}: ${following.title}`, { label: 'Read', onPress: () => router.push(open) });
         } else if (action === 'favorite') await setFavorited([it.id], !it.favorited);
         else if (action === 'details') setDetails(true);
         else await WebBrowser.openBrowserAsync(it.url);
@@ -305,6 +314,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               nativeImages={prefs.offlineImages}
               title={item.title}
               byline={byline}
+              heroImage={item.heroImage}
               highlights={paintable}
               activeId={editing}
               inks={HighlightColors}
@@ -316,6 +326,8 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               speaking={speaking}
               archived={item.archived}
               favorited={item.favorited}
+              nextTitle={next?.title ?? null}
+              nextLabel={next?.label ?? ''}
               {...page}
             />
           )}
@@ -356,7 +368,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
           entries={headings}
           active={activeHeading}
           percent={percent}
-          onJump={(hid) => setJump((j) => ({ id: hid, nonce: (j?.nonce ?? 0) + 1 }))}
+          onJump={(hid) => jumpTo('heading', hid)}
           onClose={() => setContents(false)}
         />
         <AudioSheet
@@ -367,7 +379,13 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
           deviceVoice={{ speaking: speaking != null, toggle: toggleSpeak }}
         />
         <GistSheet visible={gist} item={item} onClose={() => setGist(false)} />
-        <DetailsSheet visible={details} item={item} onClose={() => setDetails(false)} onDelete={confirmDelete} />
+        <DetailsSheet
+          visible={details}
+          item={item}
+          onClose={() => setDetails(false)}
+          onDelete={confirmDelete}
+          onJump={(hid) => jumpTo('highlight', hid)}
+        />
       </SafeAreaView>
     </ThemeOverride.Provider>
   );

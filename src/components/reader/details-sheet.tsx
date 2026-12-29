@@ -1,29 +1,60 @@
 import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { ArticleCollections } from '@/components/collections/collection-picker';
 import { NextInUpNext } from '@/components/collections/next-in-up-next';
+import { HighlightList } from '@/components/reader/highlight-list';
 import { ReadImageText } from '@/components/reader/read-image-text';
 import { KindleActions } from '@/components/reader/kindle-actions';
+import { ShareArticle } from '@/components/reader/share-article';
 import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
 import { useFolders } from '@/hooks/use-library';
 import type { LocalItem } from '@/lib/db/items';
 import { addTag, removeTag, setArchived, setFolder, setNote } from '@/lib/library-actions';
 
-type Props = { visible: boolean; item: LocalItem; onClose: () => void; onDelete: () => void };
+type Props = {
+  visible: boolean;
+  item: LocalItem;
+  onClose: () => void;
+  onDelete: () => void;
+  /** Scroll the page to a highlight. */
+  onJump: (highlightId: string) => void;
+};
 
-/** Archive, tags, folder, collections, note and link actions for one article. */
-export function DetailsSheet({ visible, item, onClose, onDelete }: Props) {
+/** Archive, share, highlights, tags, folder, collections, note and link actions for one article. */
+export function DetailsSheet({ visible, item, onClose, onDelete, onJump }: Props) {
+  // In this sheet, not one of its own: iOS can't open a sheet while another is closing.
+  const [listing, setListing] = useState(false);
+  const close = () => {
+    setListing(false);
+    onClose();
+  };
   return (
-    <Sheet visible={visible} onClose={onClose} title="Details">
-      {/* Mounted per opening, so the note draft starts from the saved note each time. */}
-      {visible ? <Details item={item} onClose={onClose} onDelete={onDelete} /> : null}
+    <Sheet visible={visible} onClose={close} title={listing ? 'Highlights' : 'Details'}>
+      {/* Mounted per opening, so the note draft starts from the saved note each time. The draft stays while the list shows. */}
+      {visible ? (
+        <View style={listing ? styles.hidden : styles.stack}>
+          <Details item={item} onClose={close} onDelete={onDelete} onHighlights={() => setListing(true)} />
+        </View>
+      ) : null}
+      {visible && listing ? (
+        <HighlightList
+          item={item}
+          onBack={() => setListing(false)}
+          onJump={(id) => {
+            onJump(id);
+            close();
+          }}
+        />
+      ) : null}
     </Sheet>
   );
 }
 
-function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
+function Details({ item, onClose, onDelete, onHighlights }: Omit<Props, 'visible' | 'onJump'> & { onHighlights: () => void }) {
   const { data: folders = [] } = useFolders();
   const [note, setDraftNote] = useState(item.note);
   const [newTag, setNewTag] = useState('');
@@ -40,6 +71,8 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
           onClose();
         }}
       />
+      <ShareArticle item={item} onClose={onClose} />
+      {item.highlights.length ? <Button label={`Highlights (${item.highlights.length})`} kind="plain" icon="bookmarks-outline" onPress={onHighlights} /> : null}
       <ReadImageText id={item.id} contentHtml={item.contentHtml} />
       <ChipRow>
         {item.tags.map((t) => (
@@ -95,3 +128,8 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  stack: { gap: Spacing.three },
+  hidden: { display: 'none' },
+});

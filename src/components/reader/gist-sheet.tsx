@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
+import { CleanupReview } from '@/components/reader/cleanup-review';
 import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
 import { Button, Chip, ChipRow, Notice, Sheet } from '@/components/ui';
@@ -17,14 +19,21 @@ type Props = { visible: boolean; item: LocalItem; onClose: () => void };
  * (Tidy) controls. Mounted per opening, so the summary is only requested when the sheet is open.
  */
 export function GistSheet({ visible, item, onClose }: Props) {
+  const [reviewing, setReviewing] = useState(false);
+  const close = () => {
+    setReviewing(false);
+    onClose();
+  };
   return (
-    <Sheet visible={visible} onClose={onClose} title="Gist">
-      {visible ? <Gist item={item} /> : null}
+    <Sheet visible={visible} onClose={close} title={reviewing ? 'Review the clean-up' : 'Gist'}>
+      {visible ? <Gist item={item} reviewing={reviewing} onReview={setReviewing} /> : null}
     </Sheet>
   );
 }
 
-function Gist({ item }: { item: LocalItem }) {
+type GistProps = { item: LocalItem; /** Showing the clean-up review instead. */ reviewing: boolean; onReview: (on: boolean) => void };
+
+function Gist({ item, reviewing, onReview }: GistProps) {
   const { data: folders = [] } = useFolders();
   const { query, summarize } = useArticleSummary(item.id, true);
   const autoTag = useAutoTag(item.id);
@@ -33,6 +42,36 @@ function Gist({ item }: { item: LocalItem }) {
   const suggested = summary?.folderId && summary.folderId !== item.folderId ? folders.find((f) => f.id === summary.folderId) : undefined;
 
   const fail = (title: string) => (e: unknown) => Alert.alert(title, describeError(e));
+
+  const restored = () => {
+    onReview(false);
+    showToast('Original restored');
+  };
+  const restoreButton = (
+    <Button
+      label={restore.isPending ? 'Restoring…' : 'Restore original text'}
+      kind="plain"
+      icon="arrow-undo-outline"
+      disabled={restore.isPending}
+      onPress={() =>
+        Alert.alert('Restore the original?', 'Puts back the article as it was saved, before the clean-up.', [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Restore',
+            onPress: () => restore.mutate(undefined, { onSuccess: restored, onError: fail('Could not restore') }),
+          },
+        ])
+      }
+    />
+  );
+
+  if (reviewing) {
+    return (
+      <CleanupReview item={item} onBack={() => onReview(false)}>
+        {restoreButton}
+      </CleanupReview>
+    );
+  }
 
   return (
     <View style={styles.stack}>
@@ -103,21 +142,10 @@ function Gist({ item }: { item: LocalItem }) {
       {autoTag.data ? <ThemedText type="caption" themeColor="textSecondary">Tags: {autoTag.data.tags.map((t) => `#${t}`).join(' ') || 'none'}</ThemedText> : null}
 
       {item.hasOriginal ? (
-        <Button
-          label={restore.isPending ? 'Restoring…' : 'Restore original text'}
-          kind="plain"
-          icon="arrow-undo-outline"
-          disabled={restore.isPending}
-          onPress={() =>
-            Alert.alert('Restore the original?', 'Puts back the article as it was saved, before the clean-up.', [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Restore',
-                onPress: () => restore.mutate(undefined, { onSuccess: () => showToast('Original restored'), onError: fail('Could not restore') }),
-              },
-            ])
-          }
-        />
+        <>
+          <Button label="Review clean-up" kind="plain" icon="git-compare-outline" onPress={() => onReview(true)} />
+          {restoreButton}
+        </>
       ) : null}
     </View>
   );

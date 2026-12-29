@@ -5,7 +5,7 @@
  *
  * Same rules as the web's `src/lib/image-text-switch.ts`; keep in sync. Only here, because this page
  * paints highlights in place, loads images itself and reads aloud: refreshing a switch already set
- * up, `dropImage` and `revealText`.
+ * up, `dropImage`, `showText` and `revealText`.
  */
 
 type View = 'image' | 'text';
@@ -136,6 +136,15 @@ export function dropImage(img: Element): void {
     block.removeAttribute('hidden');
     block.removeAttribute('data-paired');
   }
+}
+
+/** The reader asked for something in this text (a highlight in it): show it, even if they had chosen the image. */
+export function showText(node: Element, views: ImageViews): void {
+  const block = node.closest(IMAGE_TEXT);
+  const group = block && groups.get(block);
+  if (!group || group.lost) return;
+  views.set(group.key, 'text');
+  show(group, 'text');
 }
 
 /**
