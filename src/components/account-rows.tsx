@@ -1,9 +1,9 @@
 import { useAuth, useUser } from '@clerk/expo';
-import { Column, RNHostView, Row, Text } from '@expo/ui';
-import { Image } from 'expo-image';
+import { Column, Icon, RNHostView, Row, Spacer, Text } from '@expo/ui';
 import { router } from 'expo-router';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, Pressable } from 'react-native';
 
+import { CharacterAvatar } from '@/components/character-avatar';
 import { ActionRow, InfoRow, LinkRow } from '@/components/grouped-list';
 import { useLibraryTotal, usePendingWrites } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
@@ -34,7 +34,7 @@ export function AccountRows() {
 
   return (
     <>
-      <IdentityRow name={name} email={email} imageUrl={user?.hasImage ? user.imageUrl : null} />
+      <IdentityRow name={name} email={email} />
       <LinkRow title="Display name" value={user?.fullName || 'Not set'} onPress={() => router.push('/settings/name')} />
       {count ? <InfoRow title="Library" value={count} /> : null}
       <ActionRow title="Sign out" danger onPress={confirm} />
@@ -42,24 +42,26 @@ export function AccountRows() {
   );
 }
 
-/** Avatar (when the account has one), name and email. */
-function IdentityRow({ name, email, imageUrl }: { name: string; email?: string; imageUrl: string | null }) {
+// `navigate`, so a tap that reaches both the portrait and its row opens one screen.
+const openPicker = () => router.navigate('/settings/avatar');
+
+/** Portrait, name and email; opens the character picker. */
+function IdentityRow({ name, email }: { name: string; email?: string }) {
   const theme = useTheme();
   return (
-    <Row alignment="center" spacing={12}>
-      {imageUrl ? (
-        <RNHostView matchContents>
-          <Image source={imageUrl} style={styles.avatar} contentFit="cover" accessibilityLabel={`${name}'s profile picture`} />
-        </RNHostView>
-      ) : null}
+    <Row alignment="center" spacing={12} onPress={openPicker}>
+      <RNHostView matchContents>
+        {/* A React Native view keeps its own touches, so the portrait needs its own handler. */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Change your character" onPress={openPicker}>
+          <CharacterAvatar />
+        </Pressable>
+      </RNHostView>
       <Column alignment="start" spacing={2}>
         <Text textStyle={{ color: theme.text, fontSize: 17 }}>{name}</Text>
         {email ? <Text textStyle={{ color: theme.textSecondary, fontSize: 14 }}>{email}</Text> : null}
       </Column>
+      <Spacer flexible />
+      {process.env.EXPO_OS === 'ios' ? <Icon name="chevron.right" size={13} color={theme.textSecondary} /> : null}
     </Row>
   );
 }
-
-const styles = StyleSheet.create({
-  avatar: { width: 44, height: 44, borderRadius: 22 },
-});
