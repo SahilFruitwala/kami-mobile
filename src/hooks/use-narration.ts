@@ -6,7 +6,7 @@ import { showToast } from '@/components/toast';
 import { describeError } from '@/lib/api/errors';
 import { ACTIVE_NARRATION, narrationApi, type Refusal } from '@/lib/api/narration';
 import { narrationKeys } from '@/lib/narration/keys';
-import { dropReplaced, forgetArticle } from '@/lib/narration/player';
+import { dropReplaced, forgetAudio } from '@/lib/narration/player';
 import type { NarrationVoiceId } from '@/lib/narration/voices';
 import { serverReady } from '@/lib/server-ready';
 
@@ -44,7 +44,7 @@ export function useNarration(articleId: string, enabled: boolean) {
   const remove = useMutation({
     mutationFn: () => narrationApi.remove(articleId),
     onSuccess: () => {
-      forgetArticle(articleId);
+      forgetAudio(articleId);
       client.setQueryData(key, null);
       void client.invalidateQueries({ queryKey: narrationKeys.allowance() });
       showToast('Audio deleted');
