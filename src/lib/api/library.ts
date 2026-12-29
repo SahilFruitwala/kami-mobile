@@ -5,6 +5,8 @@ import {
   type Folder,
   type Highlight,
   type HighlightOp,
+  type ImportLink,
+  type ImportLinksResult,
   type LibraryCursor,
   type LibraryItem,
   type LibraryPage,
@@ -37,10 +39,16 @@ export const libraryApi = {
   /** Extract + save up to 50 links in one go. */
   bulkSave: (urls: string[]) => http.post<BulkSaveLinksResult>('/api/library/bulk', { urls }),
 
+  /** Add links as stubs (up to 2000 a request). Saved URLs are skipped untouched; `dryRun` counts without writing. */
+  importLinks: (links: ImportLink[], opts: { dryRun?: boolean } = {}) =>
+    http.post<ImportLinksResult>('/api/library/import-links', { links, dryRun: opts.dryRun }),
+
   items: {
     get: (id: string) => orNull(http.get<LibraryItem>(`/api/library/items/${seg(id)}`)),
     /** Insert or update by id / canonical URL / URL — the returned id may differ. */
     upsert: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items?fresh=1', item),
+    /** The same, for an article from an export file: not a new capture, so the server doesn't tidy it. */
+    restore: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items', item),
     patch: (id: string, patch: LibraryItemPatch) => orNull(http.patch<LibraryItem>(`/api/library/items/${seg(id)}`, patch)),
     remove: (id: string) => http.delete<void>(`/api/library/items/${seg(id)}`),
   },
