@@ -1,7 +1,7 @@
 {
   "name": "kami-mobile",
   "main": "expo-router/entry",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "dependencies": {
     "@clerk/expo": "^4.8.1",
     "@expo-google-fonts/fraunces": "^0.4.1",
