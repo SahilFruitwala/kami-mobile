@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useNetworkState } from 'expo-network';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LegendList } from '@legendapp/list/react-native';
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { Alert, AppState, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
 import { AddToCollectionSheet } from '@/components/collections/collection-picker';
 import { LibraryHeader } from '@/components/home/library-header';
+import { ActiveFilters, SortButton } from '@/components/library/sort-and-filters';
 import { toastSaved } from '@/components/save-flow';
 import { ArticleRowSkeleton } from '@/components/skeleton';
 import { SwipeRow } from '@/components/swipe-row';
@@ -16,45 +17,27 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useFolders, useItems, usePendingWrites, useTags } from '@/hooks/use-library';
+import { useLibraryFilters } from '@/hooks/use-library-filters';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
 import { useSyncNow } from '@/lib/auth/session';
 import { findItemIdByUrl, type ItemSummary } from '@/lib/db/items';
+import { DEFAULT_SORT } from '@/lib/filter-library';
 import { removeItems, saveLink, setArchived, setFavorited } from '@/lib/library-actions';
 import { findUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
 
-type View_ = 'inbox' | 'archive' | 'favorites';
-
-const FILTERS: { key: View_; label: string }[] = [
-  { key: 'inbox', label: 'Inbox' },
-  { key: 'archive', label: 'Archive' },
-  { key: 'favorites', label: 'Favorites' },
-];
-
 export default function LibraryScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ folder?: string; tag?: string }>();
-  const [view, setView] = useState<View_>('inbox');
-  const [folderId, setFolderId] = useState<string | null>(null);
-  const [tag, setTag] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const { filters, change, reset } = useLibraryFilters();
+  const { view, folder, tag, untagged, favoritesOnly, query, sort } = filters;
+  const list = useRef<LegendListRef>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [refreshing, setRefreshing] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const selecting = selected.size > 0;
 
-  // Opened from Folders & tags with a filter.
-  const [applied, setApplied] = useState<string | null>(null);
-  const incoming = `${params.folder ?? ''}|${params.tag ?? ''}`;
-  if (incoming !== '|' && incoming !== applied) {
-    setApplied(incoming);
-    setView('inbox');
-    setFolderId(params.folder ?? null);
-    setTag(params.tag ?? null);
-  }
-
-  const { data: items, error } = useItems({ view, folderId, tag: tag ?? undefined, query });
+  const { data: items, error } = useItems(filters);
   const { data: folders } = useFolders();
   const { data: tags } = useTags();
   const { data: pending } = usePendingWrites();
@@ -102,7 +85,12 @@ export default function LibraryScreen() {
       },
     ]);
 
-  const filtered = !!(query || tag || folderId);
+  // A new order or filter starts at the top of the list.
+  useEffect(() => {
+    void list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [view, folder, tag, untagged, favoritesOnly, sort]);
+
+  const filtered = !!(query.trim() || tag || untagged || favoritesOnly || folder !== 'all');
 
   return (
     <Screen
@@ -136,20 +124,31 @@ export default function LibraryScreen() {
           </>
         )
       }>
-      <View style={styles.pad}>
-        <Field placeholder="Search saved articles" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
+      <View style={styles.search}>
+        <Field
+          placeholder="Search titles, authors, notes"
+          value={query}
+          onChangeText={(text) => change({ query: text })}
+          clearButtonMode="while-editing"
+          style={styles.flex}
+        />
+        <SortButton sort={sort} onSort={(next) => change({ sort: next })} />
       </View>
       <ChipRow>
-        {FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} selected={view === f.key} onPress={() => setView(f.key)} />
-        ))}
+        <Chip label="Inbox" selected={view === 'inbox'} onPress={() => change({ view: 'inbox' })} />
+        <Chip label="Archive" selected={view === 'archive'} onPress={() => change({ view: 'archive' })} />
+        <Chip label="Favorites" selected={favoritesOnly} onPress={() => change({ favoritesOnly: !favoritesOnly })} />
+        <Chip label="Unfiled" selected={folder === 'none'} onPress={() => change({ folder: folder === 'none' ? 'all' : 'none' })} />
         {(folders ?? []).map((f) => (
-          <Chip key={f.id} label={f.name} selected={folderId === f.id} onPress={() => setFolderId(folderId === f.id ? null : f.id)} />
+          <Chip key={f.id} label={f.name} selected={folder === f.id} onPress={() => change({ folder: folder === f.id ? 'all' : f.id })} />
         ))}
-        {(tags ?? []).map((t) => (
-          <Chip key={t.tag} label={`#${t.tag}`} selected={tag?.toLowerCase() === t.tag.toLowerCase()} onPress={() => setTag(tag === t.tag ? null : t.tag)} />
-        ))}
+        {(tags ?? []).map((t) => {
+          const on = tag?.toLowerCase() === t.tag.toLowerCase();
+          return <Chip key={t.tag} label={`#${t.tag}`} selected={on} onPress={() => change({ tag: on ? null : t.tag, untagged: false })} />;
+        })}
+        <Chip label="Unsorted" selected={untagged} onPress={() => change({ untagged: !untagged, tag: null })} />
       </ChipRow>
+      <ActiveFilters filters={filters} folders={folders} onReset={reset} />
       {offline ? (
         <View style={styles.notice}>
           <Notice icon="cloud-offline-outline" text="Offline — your saved articles still open. Changes sync when you're back." />
@@ -167,6 +166,7 @@ export default function LibraryScreen() {
         <CopiedLinkBanner />
       )}
       <LegendList
+        ref={list}
         data={items ?? []}
         keyExtractor={(a) => a.id}
         estimatedItemSize={96}
@@ -176,7 +176,7 @@ export default function LibraryScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={items?.length ? undefined : styles.grow}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
-        ListHeaderComponent={view === 'inbox' && !filtered ? <LibraryHeader /> : null}
+        ListHeaderComponent={view === 'inbox' && sort === DEFAULT_SORT && !filtered ? <LibraryHeader /> : null}
         ListEmptyComponent={
           items === undefined ? (
             error ? (
@@ -187,7 +187,7 @@ export default function LibraryScreen() {
           ) : (
             <Empty
               icon="library-outline"
-              title={filtered ? 'No matches' : view === 'inbox' ? 'Nothing here yet' : view === 'archive' ? 'Nothing archived' : 'No favorites yet'}
+              title={filtered ? 'No matches' : view === 'inbox' ? 'Nothing here yet' : 'Nothing archived'}
               hint={filtered ? 'Try a different search or filter.' : 'Tap + or share a link to KAMI. Everything you save is readable offline.'}
             />
           )
@@ -324,7 +324,7 @@ function CopiedLinkBanner() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   grow: { flexGrow: 1 },
-  pad: { paddingHorizontal: Spacing.three },
+  search: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three },
   collect: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
   notice: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.one },
   banner: {
