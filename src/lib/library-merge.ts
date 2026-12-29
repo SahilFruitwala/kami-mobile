@@ -130,7 +130,7 @@ export async function mergeDuplicates(ids: readonly string[]): Promise<number> {
   await enqueueAll([
     ...(Object.keys(patch).length ? [{ kind: 'item.patch' as const, itemId: keep.id, patch }] : []),
     ...collectionOps,
-    ...dropIds.map((itemId) => ({ kind: 'item.delete' as const, itemId })),
+    ...dropIds.map((itemId) => ({ kind: 'item.delete' as const, itemId, mergedInto: keep.id })),
   ]);
   await deleteItemsLocal(dropIds);
   void flushOutbox();

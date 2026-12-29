@@ -8,7 +8,8 @@ import { getDb, notifyDbChange, transaction, type Db } from './index';
 export type OutboxOp =
   | { kind: 'item.upsert'; itemId: string }
   | { kind: 'item.patch'; itemId: string; patch: LibraryItemPatch }
-  | { kind: 'item.delete'; itemId: string }
+  /** `mergedInto`: a duplicate whose tags, notes and highlights went to that article. */
+  | { kind: 'item.delete'; itemId: string; mergedInto?: string }
   | { kind: 'folder.add'; id: string; name: string }
   | { kind: 'folder.rename'; id: string; name: string }
   | { kind: 'folder.remove'; id: string }
@@ -140,6 +141,12 @@ export async function waitsOnFailed(seq: number, op: CollectionOp): Promise<bool
     if (failed.kind === 'collectionCreate') return 'id' in op && op.id === failed.collection.id;
     return failed.kind === 'item.upsert' && articles.includes(failed.itemId);
   });
+}
+
+/** True when the write that carries this copy's tags and highlights to `keepId` is parked in Sync issues. */
+export async function mergeWaits(seq: number, keepId: string): Promise<boolean> {
+  const db = await getDb();
+  return !!(await db.getFirstAsync("SELECT seq FROM outbox WHERE failed = 1 AND seq < ? AND item_id = ? AND kind = 'item.patch' LIMIT 1", seq, keepId));
 }
 
 export const enqueue = (op: OutboxOp) => enqueueAll([op]);

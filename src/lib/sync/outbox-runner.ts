@@ -8,7 +8,7 @@ import { libraryApi } from '@/lib/api/library';
 import { isCollectionOp } from '@/lib/collection-ops';
 import type { CollectionOp } from '@/lib/collections';
 import { deleteFolderLocal, getItem, remapItemId, upsertFolderLocal, upsertItems } from '@/lib/db/items';
-import { nextPending, recordFailure, removeOp, settleCollectionOp, waitsOnFailed, type OutboxOp, type OutboxRow } from '@/lib/db/outbox';
+import { mergeWaits, nextPending, recordFailure, removeOp, settleCollectionOp, waitsOnFailed, type OutboxOp, type OutboxRow } from '@/lib/db/outbox';
 
 let running = false;
 let again = false;
@@ -108,7 +108,10 @@ export const backoff = (attempts: number) => Math.min(5 * 60_000, 2_000 * 2 ** M
 async function step(row: OutboxRow): Promise<'continue' | 'stop'> {
   try {
     if (isCollectionOp(row.op)) await runCollectionOp(row.seq, row.op);
-    else {
+    else if (row.op.kind === 'item.delete' && row.op.mergedInto && (await mergeWaits(row.seq, row.op.mergedInto))) {
+      // Deleting it now would lose what the other copy hasn't received yet.
+      await recordFailure(row.seq, 'Waiting for the merged article to save. Retry that one first.', 1);
+    } else {
       await send(row.op);
       await removeOp(row.seq);
     }

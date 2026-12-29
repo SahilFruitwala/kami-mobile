@@ -244,7 +244,7 @@ function Detail({
         ) : null}
 
         {/* Someone else's tick must never move your habits, so things on a shared shelf can't be linked. */}
-        {'shelf' in detail && detail.shelf ? null : <ShelfHabitLinks type={detail.type} id={detail.item.id} />}
+        {detail.type === 'place' || detail.type === 'restaurant' || ('shelf' in detail && detail.shelf) ? null : <ShelfHabitLinks type={detail.type} id={detail.item.id} />}
 
         {added || (finished && isDone) ? (
           <View style={[styles.dates, { borderTopColor: theme.border }]}>

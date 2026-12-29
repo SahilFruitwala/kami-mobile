@@ -46,7 +46,9 @@ export const libraryApi = {
   items: {
     get: (id: string) => orNull(http.get<LibraryItem>(`/api/library/items/${seg(id)}`)),
     /** Insert or update by id / canonical URL / URL — the returned id may differ. */
-    upsert: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items?fresh=1', item),
+    upsert: (item: LibraryItem) =>
+      // Links saved offline by earlier versions have 0 minutes, which the server refuses.
+      http.post<LibraryItem>('/api/library/items?fresh=1', { ...item, readingMinutes: Math.max(1, item.readingMinutes) }),
     /** The same, for an article from an export file: not a new capture, so the server doesn't tidy it. */
     restore: (item: LibraryItem) => http.post<LibraryItem>('/api/library/items', item),
     patch: (id: string, patch: LibraryItemPatch) => orNull(http.patch<LibraryItem>(`/api/library/items/${seg(id)}`, patch)),

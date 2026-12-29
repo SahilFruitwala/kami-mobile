@@ -88,12 +88,12 @@ describe('mergeDuplicates', () => {
   });
 
   it("queues the survivor's patch, then collections, then the deletes, all at once", async () => {
-    const op = { kind: 'folder.remove' as const, id: 'stands in for a collection write' };
+    const op = { kind: 'collectionReplace' as const, from: 'new', to: 'old' };
     jest.mocked(moveCollectionPlaces).mockResolvedValueOnce([op]);
     await expect(mergeDuplicates(['new', 'old'])).resolves.toBe(1);
     expect(calls).toEqual(['patch', 'queue', 'delete']);
     expect(moveCollectionPlaces).toHaveBeenCalledWith(['new'], 'old');
-    expect(enqueueAll).toHaveBeenCalledWith([{ kind: 'item.patch', itemId: 'old', patch: { tags: ['t'] } }, op, { kind: 'item.delete', itemId: 'new' }]);
+    expect(enqueueAll).toHaveBeenCalledWith([{ kind: 'item.patch', itemId: 'old', patch: { tags: ['t'] } }, op, { kind: 'item.delete', itemId: 'new', mergedInto: 'old' }]);
     expect(mockItems.deleteItemsLocal).toHaveBeenCalledWith(['new']);
     expect(flushOutbox).toHaveBeenCalledTimes(1);
   });

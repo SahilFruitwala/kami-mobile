@@ -91,7 +91,7 @@ function linkOnlyItem(href: string): LibraryItem {
   return articleToItem(
     {
       url: href, canonicalUrl: href, title: capitalize(slug), author: '', siteName: site,
-      published: null, excerpt: '', contentHtml: '', wordCount: 0, readingMinutes: 0, source: 'blog', heroImage: null,
+      published: null, excerpt: '', contentHtml: '', wordCount: 0, readingMinutes: 1, source: 'blog', heroImage: null,
     },
   );
 }
