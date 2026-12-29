@@ -8,7 +8,7 @@ import { Alert, AppState, Platform, Pressable, RefreshControl, StyleSheet, View 
 
 import { ArticleRow } from '@/components/article-row';
 import { AddToCollectionSheet } from '@/components/collections/collection-picker';
-import { UpNext } from '@/components/collections/up-next';
+import { LibraryHeader } from '@/components/home/library-header';
 import { toastSaved } from '@/components/save-flow';
 import { ArticleRowSkeleton } from '@/components/skeleton';
 import { SwipeRow } from '@/components/swipe-row';
@@ -176,7 +176,7 @@ export default function LibraryScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={items?.length ? undefined : styles.grow}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
-        ListHeaderComponent={view === 'inbox' && !filtered ? <UpNext /> : null}
+        ListHeaderComponent={view === 'inbox' && !filtered ? <LibraryHeader /> : null}
         ListEmptyComponent={
           items === undefined ? (
             error ? (
