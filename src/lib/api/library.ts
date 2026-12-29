@@ -5,12 +5,14 @@ import {
   type Folder,
   type Highlight,
   type HighlightOp,
+  type ImageTextResult,
   type ImportLink,
   type ImportLinksResult,
   type LibraryCursor,
   type LibraryItem,
   type LibraryPage,
   type LibrarySnapshot,
+  type SaveUrlResult,
   type TagOp,
 } from './types';
 
@@ -25,6 +27,9 @@ export type LibraryItemPatch = {
   highlightOps?: HighlightOp[];
 };
 
+/** The server reads images for up to 30 seconds, plus the last image and fetching the page. */
+const IMAGE_TEXT_TIMEOUT_MS = 60_000;
+
 export const libraryApi = {
   /** One keyset page, newest first. The first page (no cursor) also carries folders + total. */
   page: ({ limit = LIBRARY_BOOT_LIMIT, cursor }: { limit?: number; cursor?: LibraryCursor | null } = {}) =>
@@ -35,6 +40,16 @@ export const libraryApi = {
 
   /** Delete every article and folder on the account. */
   wipe: () => http.delete<void>('/api/library'),
+
+  /**
+   * Fetch, extract and store one link server-side (existing saves are returned as-is). `readImages`
+   * reads the text in its images; unset, the server does so when the page has little text of its own.
+   */
+  saveUrl: (url: string, opts: { linkOnly?: boolean; readImages?: boolean } = {}) =>
+    http.post<SaveUrlResult>('/api/library/save', { url, ...opts }, undefined, opts.linkOnly ? undefined : IMAGE_TEXT_TIMEOUT_MS),
+
+  /** Read the text in a saved article's images. */
+  readImageText: (id: string) => http.post<ImageTextResult>(`/api/library/image-text/${seg(id)}`, {}, undefined, IMAGE_TEXT_TIMEOUT_MS),
 
   /** Extract + save up to 50 links in one go. */
   bulkSave: (urls: string[]) => http.post<BulkSaveLinksResult>('/api/library/bulk', { urls }),

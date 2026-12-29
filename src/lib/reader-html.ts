@@ -8,6 +8,8 @@
  * - `selectionQuote` turns a text selection into the quote we store, widened to whole words.
  */
 
+import { markImageText } from './image-text';
+import { IMAGE_TEXT, PAIRED_HEADING } from './image-text-switch';
 import { TOC_HEADINGS, tocEntries, tocId, type TocEntry } from './reader-toc';
 
 const DROP = 'script, style, link, meta, iframe, frame, object, embed, form, input, button, select, textarea, noscript, template, svg, canvas, video, audio';
@@ -34,7 +36,7 @@ const absolute = (value: string, base: string) => {
  * the on-device image store — so pictures show offline. Otherwise only KAMI proxy images go native.
  */
 export function prepareArticle(html: string, articleUrl: string, apiOrigin: string, nativeImages = false): PreparedArticle {
-  const doc = new DOMParser().parseFromString(`<div id="kami-root">${html}</div>`, 'text/html');
+  const doc = new DOMParser().parseFromString(`<div id="kami-root">${markImageText(html)}</div>`, 'text/html');
   const root = doc.getElementById('kami-root');
   if (!root) return { html: '', blocks: [], headings: [] };
 
@@ -83,10 +85,12 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
     el.setAttribute('data-b', String(blocks.length));
     blocks.push(text);
   }
-  // Plain-text bodies with no block markup still get read aloud.
-  if (!blocks.length) {
+  // Plain-text bodies with no block markup still get read aloud, also when images in them were read.
+  if (!candidates.some((el) => el.hasAttribute('data-b') && !el.closest(IMAGE_TEXT))) {
     const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (text) {
+    if (text.replace(/\s/g, '') !== blocks.join('').replace(/\s/g, '')) {
+      candidates.forEach((el) => el.removeAttribute('data-b'));
+      blocks.length = 0;
       root.setAttribute('data-b', '0');
       blocks.push(text);
     }
@@ -113,19 +117,23 @@ export const fromHighlightsKey = (key: string): PaintableHighlight[] =>
 
 const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function textNodes(root: Element): Text[] {
+/** Text to leave out when a quote isn't found as is: it ran across an image whose text was hidden, or not read yet. */
+const PASSES = ['', `${IMAGE_TEXT} > p:first-child`, IMAGE_TEXT];
+
+function textNodes(root: Element, without: string): Text[] {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
     if (!node.data.length || node.parentElement?.closest('mark[data-hid]')) continue;
+    if (without && node.parentElement?.closest(without)) continue;
     nodes.push(node);
   }
   return nodes;
 }
 
-function wrapQuote(root: Element, quote: string, id: string, color: string): boolean {
-  const nodes = textNodes(root);
+function wrapQuote(root: Element, quote: string, id: string, color: string, without: string): boolean {
+  const nodes = textNodes(root, without);
   if (!nodes.length) return false;
 
   let concat = '';
@@ -190,7 +198,8 @@ export function clearHighlights(root: Element) {
 export function paintHighlights(root: Element, highlights: PaintableHighlight[]) {
   clearHighlights(root);
   const sorted = [...highlights].sort((a, b) => b.text.length - a.text.length);
-  for (const h of sorted) if (h.text.trim()) wrapQuote(root, h.text, h.id, h.color);
+  const passes = root.querySelector(IMAGE_TEXT) ? PASSES : [''];
+  for (const h of sorted) if (h.text.trim()) passes.some((without) => wrapQuote(root, h.text, h.id, h.color, without));
 }
 
 /* ---------- selection ---------- */
@@ -198,10 +207,25 @@ export function paintHighlights(root: Element, highlights: PaintableHighlight[])
 const WORD = /[\p{L}\p{N}_'’-]/u;
 const isWord = (c: string | undefined) => !!c && WORD.test(c);
 
+/** `Range.toString()` without text the page is hiding (an image's text while the image shows). */
+function visibleText(range: Range): string {
+  const root = range.commonAncestorContainer;
+  if (!(root instanceof Element) || !root.querySelector(`${IMAGE_TEXT}[hidden], ${PAIRED_HEADING}`)) return range.toString();
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let text = '';
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!range.intersectsNode(node) || node.parentElement?.closest(`${IMAGE_TEXT}[hidden], ${PAIRED_HEADING}`)) continue;
+    const from = node === range.startContainer ? range.startOffset : 0;
+    text += node.data.slice(from, node === range.endContainer ? range.endOffset : undefined);
+  }
+  return text;
+}
+
 /**
  * The text a selection covers, widened so it never starts or ends mid-word (dragging a handle a
- * letter short still saves the whole word). Uses `Range.toString()` — the same text-node
- * concatenation highlights are matched against — so a saved quote always finds its way back.
+ * letter short still saves the whole word). Joins text nodes the way highlights
+ * are matched, so a saved quote always finds its way back.
  */
 export function selectionQuote(range: Range): string {
   const r = range.cloneRange();
@@ -217,5 +241,5 @@ export function selectionQuote(range: Range): string {
     while (o < d.length && isWord(d[o]) && isWord(d[o - 1])) o++;
     r.setEnd(r.endContainer, o);
   }
-  return r.toString().replace(/\s+/g, ' ').trim();
+  return visibleText(r).replace(/\s+/g, ' ').trim();
 }

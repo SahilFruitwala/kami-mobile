@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { ArticleCollections } from '@/components/collections/collection-picker';
 import { NextInUpNext } from '@/components/collections/next-in-up-next';
+import { ReadImageText } from '@/components/reader/read-image-text';
 import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
 import { useFolders } from '@/hooks/use-library';
 import type { LocalItem } from '@/lib/db/items';
@@ -38,6 +39,7 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
           onClose();
         }}
       />
+      <ReadImageText id={item.id} contentHtml={item.contentHtml} />
       <ChipRow>
         {item.tags.map((t) => (
           <Chip key={t} label={`#${t} ✕`} selected onPress={() => void removeTag(item.id, t)} />

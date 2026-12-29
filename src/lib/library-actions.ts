@@ -14,6 +14,7 @@ import {
   type TagOp,
 } from '@/lib/api/types';
 import {
+  applyServerCopy,
   deleteFolderLocal,
   deleteItemsLocal,
   findItemIdByUrl,
@@ -25,8 +26,9 @@ import {
   upsertItems,
   type LocalPatch,
 } from '@/lib/db/items';
-import { enqueue, enqueueAll } from '@/lib/db/outbox';
+import { enqueue, enqueueAll, itemIdsWithPendingWrites } from '@/lib/db/outbox';
 import { capitalize } from '@/lib/format';
+import { readWantedImages, wantedWithoutText, wantImageText } from '@/lib/image-text-actions';
 import { applyHighlightOps, applyTagOps } from '@/lib/item-ops';
 import { normalizeTag, normalizeUrl } from '@/lib/links';
 import { usePrefs } from '@/lib/prefs';
@@ -100,15 +102,48 @@ export type SaveResult =
   | { ok: true; id: string; existing: boolean; pending: boolean }
   | { ok: false; error: string };
 
-/** Save a URL: extract on the server; if that fails or we're offline, keep a link-only stub to extract later. */
-export async function saveLink(raw: string): Promise<SaveResult> {
+/** Keep an article the server just stored. Nothing to queue, unless a delete of it is still on its way there. */
+async function keepServerSave(item: LibraryItem) {
+  if (await getItem(item.id)) await applyServerCopy(item.id, item);
+  else {
+    await upsertItems([{ ...item, pending: false }]);
+    if ((await itemIdsWithPendingWrites()).has(item.id)) {
+      await enqueue({ kind: 'item.upsert', itemId: item.id });
+      kick();
+    }
+  }
+  keepItemImages(item);
+}
+
+/**
+ * Save a URL. The server fetches and stores it; if it can't, extract only (that has an AI fallback, and older
+ * servers know it); if that fails too or we're offline, keep a link-only stub to extract later.
+ *
+ * `readImages`: also read the text in its images. Unset, the server does so when the page has little text of its
+ * own. When it can't be done now, it is done once the article has its text.
+ */
+export async function saveLink(raw: string, { readImages = false }: { readImages?: boolean } = {}): Promise<SaveResult> {
   const href = normalizeUrl(raw);
   if (!href) return { ok: false, error: 'That does not look like a link.' };
   const existing = await findItemIdByUrl(href);
-  if (existing) return { ok: true, id: existing, existing: true, pending: false };
+  if (existing) {
+    if (readImages) {
+      await wantImageText(href);
+      await readWantedImages();
+    }
+    return { ok: true, id: existing, existing: true, pending: false };
+  }
 
   let item: LibraryItem | null = null;
   try {
+    const saved = await libraryApi.saveUrl(href, { readImages: readImages || undefined }).catch((e: unknown) => {
+      if (isAuthError(e)) throw e;
+      return null;
+    });
+    if (saved?.ok) {
+      await keepServerSave(saved.item);
+      return { ok: true, id: saved.item.id, existing: saved.existed, pending: false };
+    }
     const res = await articlesApi.extract(href);
     if (res.ok) item = articleToItem(res.article);
   } catch (e) {
@@ -119,7 +154,8 @@ export async function saveLink(raw: string): Promise<SaveResult> {
   item ??= linkOnlyItem(href);
   await upsertItems([{ ...item, pending }]);
   await enqueue({ kind: 'item.upsert', itemId: item.id });
-  kick();
+  if (readImages) await wantImageText(item.url);
+  void flushOutbox().then(() => (readImages ? readWantedImages() : undefined));
   keepItemImages(item);
   return { ok: true, id: item.id, existing: false, pending };
 }
@@ -319,7 +355,8 @@ async function loadBody(id: string): Promise<BodyResult> {
       },
     ]);
     await enqueue({ kind: 'item.upsert', itemId: id });
-    kick();
+    // Sent before we go on: reading its images needs the text on the server.
+    await flushOutbox();
     keepItemImages({ contentHtml: a.contentHtml, url: item.url });
     return { ok: true };
   } catch (e) {
@@ -330,6 +367,7 @@ async function loadBody(id: string): Promise<BodyResult> {
 /** Fetch the article body for a link-only save and store it. Returns an error message, or null on success. */
 export async function fetchBody(id: string): Promise<string | null> {
   const res = await loadBody(id);
+  if (res.ok) void readWantedImages();
   return res.ok ? null : res.error;
 }
 
@@ -345,13 +383,14 @@ export async function retryPendingSaves(): Promise<void> {
   if (!API_URL || retrying) return;
   retrying = true;
   try {
-    for (const id of await pendingItemIds(10)) {
+    for (const id of new Set([...(await pendingItemIds(10)), ...(await wantedWithoutText())])) {
       if (unextractable.has(id)) continue;
       const res = await loadBody(id);
       if (res.ok) continue;
       if (res.retry) return;
       unextractable.add(id);
     }
+    await readWantedImages();
   } finally {
     retrying = false;
   }

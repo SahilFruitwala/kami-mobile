@@ -4,6 +4,7 @@ import { IS_DOM, type DOMProps } from 'expo/dom';
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
 
 import { useLatest } from '@/hooks/use-latest';
+import { PAIRED_HEADING, chooseImageView, dropImage, revealText, setUpImageText, type ImageViews } from '@/lib/image-text-switch';
 import { fromHighlightsKey, highlightsKey, paintHighlights, prepareArticle, selectionQuote, type PaintableHighlight } from '@/lib/reader-html';
 import { activeHeadingIndex, type TocEntry } from '@/lib/reader-toc';
 
@@ -78,6 +79,7 @@ export default function ReaderBody(props: Props) {
   const body = useRef<HTMLDivElement>(null);
   const lastQuote = useRef<string | null>(null);
   const restored = useRef(false);
+  const imageViews = useRef<ImageViews>(new Map());
   // Native actions change identity on every render; read them through a ref.
   const actions = useLatest(props);
 
@@ -95,6 +97,8 @@ export default function ReaderBody(props: Props) {
   useLayoutEffect(() => {
     if (!body.current) return;
     paintHighlights(body.current, fromHighlightsKey(paintKey));
+    // After painting: image text with a highlight in it opens as text.
+    setUpImageText(body.current, imageViews.current);
   }, [paintKey, prepared]);
 
   useLayoutEffect(() => {
@@ -111,11 +115,11 @@ export default function ReaderBody(props: Props) {
       if (hit) return void (img.src = hit);
       void actions.current.resolveImage(src).then((data) => {
         if (!data && alive && img.hasAttribute('data-kami-direct')) {
-          img.onerror = () => img.remove();
+          img.onerror = () => dropImage(img);
           img.src = src;
           return;
         }
-        if (!data) return img.remove();
+        if (!data) return dropImage(img);
         imageCache.set(src, data);
         if (alive) img.src = data;
       });
@@ -252,13 +256,15 @@ export default function ReaderBody(props: Props) {
     node.classList.add('speaking');
     const el = scroller.current;
     if (!el) return;
-    const r = node.getBoundingClientRect();
+    const shown = revealText(node, imageViews.current);
+    const r = shown.getBoundingClientRect();
     const top = el.getBoundingClientRect().top;
-    if (r.top - top < 48 || r.bottom - top > el.clientHeight - 48) node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (r.top - top < 48 || r.bottom - top > el.clientHeight - 48) shown.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [speaking, prepared]);
 
   const onClick = (e: MouseEvent) => {
     const target = e.target as Element;
+    if (chooseImageView(target, imageViews.current)) return;
     const link = target.closest('a[href]');
     if (link) {
       e.preventDefault();
@@ -288,7 +294,8 @@ export default function ReaderBody(props: Props) {
     ...Object.fromEntries(Object.entries(inks).map(([k, v]) => [`--ink-${k}`, v])),
   } as CSSProperties;
 
-  const hasText = prepared.blocks.length > 0;
+  // An article can be all pictures, with no text until they are read.
+  const hasContent = prepared.blocks.length > 0 || prepared.html.includes('<img');
 
   return (
     <div ref={scroller} className="kami-scroller" style={vars} onClick={onClick}>
@@ -298,7 +305,7 @@ export default function ReaderBody(props: Props) {
           <a href={articleUrl}>{props.byline}</a>
         </p>
         <h1 className="kami-title">{props.title}</h1>
-        {hasText ? (
+        {hasContent ? (
           <div ref={body} className="kami-body" dangerouslySetInnerHTML={inner} />
         ) : (
           <p className="kami-muted">There is no readable text in this article.</p>
@@ -361,9 +368,25 @@ ${standalone ? 'html, body { margin: 0; padding: 0; height: 100%; overflow: hidd
 .kami-body ul, .kami-body ol { padding-left: 1.4em; }
 .kami-body li { margin: 0.3em 0; }
 .kami-body blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid var(--border); font-style: italic; }
+/* Text read from an image is a transcript, not a quotation. */
+.kami-body blockquote.image-text { font-style: normal; }
+.kami-body ${PAIRED_HEADING} { display: none; }
+.kami-body .image-text-switch {
+  display: flex; justify-content: flex-end; gap: 2px; margin: 1em 0 0.35em;
+  font: 12px/1 -apple-system, system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none;
+}
+/* The label is drawn, not written, so it never joins a selection or a highlight. */
+.kami-body .image-text-switch button {
+  appearance: none; background: none; color: inherit; font: inherit; opacity: 0.6;
+  border: 1px solid transparent; border-radius: 999px; padding: 0 16px; min-width: 44px; min-height: 44px;
+}
+.kami-body .image-text-switch button::after { content: attr(data-label); }
+.kami-body .image-text-switch button[aria-pressed="true"] { border-color: color-mix(in srgb, currentColor 30%, transparent); opacity: 1; }
 .kami-body a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; -webkit-touch-callout: none; }
 .kami-body img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; border-radius: 8px; -webkit-touch-callout: none; }
 .kami-body img:not([src]) { min-height: 120px; width: 100%; background: var(--element); }
+.kami-body [hidden] { display: none !important; }
 .kami-body figcaption { font-size: 0.8em; color: var(--muted); text-align: center; }
 .kami-body pre, .kami-body code { font-family: ui-monospace, Menlo, monospace; font-size: 0.85em; }
 .kami-body pre { background: var(--element); padding: 12px; border-radius: 8px; overflow-x: auto; white-space: pre; }

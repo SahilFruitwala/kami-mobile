@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CheckRow } from '@/components/check-row';
 import { toastSaved } from '@/components/save-flow';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Field } from '@/components/ui';
@@ -18,6 +19,7 @@ export default function AddScreen() {
   const theme = useTheme();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [readImages, setReadImages] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<BulkResult | null>(null);
   const detectClipboard = usePrefs((s) => s.prefs.detectClipboard);
@@ -48,7 +50,7 @@ export default function AddScreen() {
       if (!res.failed.length) setText('');
       return;
     }
-    const res = await saveLink(links[0]);
+    const res = await saveLink(links[0], { readImages });
     setSaving(false);
     if (!res.ok) return setError(res.error);
     // Open straight into the article; the list updates underneath.
@@ -85,6 +87,7 @@ export default function AddScreen() {
             {links.length > BULK_LIMIT ? `${links.length} links — the first ${BULK_LIMIT} will be saved.` : `${links.length} links found.`}
           </ThemedText>
         ) : null}
+        {many ? null : <CheckRow label="Read text from images" checked={readImages} disabled={saving} onChange={setReadImages} />}
         {error ? (
           <ThemedText type="small" selectable themeColor="danger">
             {error}

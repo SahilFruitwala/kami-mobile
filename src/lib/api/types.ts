@@ -101,6 +101,12 @@ export type LibraryPage = {
 
 export const LIBRARY_BOOT_LIMIT = 100;
 
+/** `POST /api/library/save`: `existed` = already in the library; the stored row is returned. Keep in sync with web. */
+export type SaveUrlResult = { ok: true; item: LibraryItem; existed: boolean } | { ok: false; error: string };
+
+/** `added` text, found `none`, `already` done, or `partial`: some images still to go. Keep in sync with web. */
+export type ImageTextResult = { item: LibraryItem; status: 'added' | 'none' | 'already' | 'partial' };
+
 export type BulkSaveLinksResult = {
   saved: LibraryItem[];
   skipped: string[];
