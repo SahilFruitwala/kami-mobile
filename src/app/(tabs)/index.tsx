@@ -7,11 +7,13 @@ import { LegendList } from '@legendapp/list/react-native';
 import { Alert, AppState, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ArticleRow } from '@/components/article-row';
+import { AddToCollectionSheet } from '@/components/collections/collection-picker';
+import { UpNext } from '@/components/collections/up-next';
 import { toastSaved } from '@/components/save-flow';
 import { ArticleRowSkeleton } from '@/components/skeleton';
 import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
-import { Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
+import { Button, Chip, ChipRow, Empty, Field, IconButton, Notice, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useFolders, useItems, usePendingWrites, useTags } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
@@ -39,6 +41,7 @@ export default function LibraryScreen() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [refreshing, setRefreshing] = useState(false);
+  const [collecting, setCollecting] = useState(false);
   const selecting = selected.size > 0;
 
   // Opened from Folders & tags with a filter.
@@ -127,7 +130,10 @@ export default function LibraryScreen() {
             <IconButton name="close" label="Cancel selection" onPress={done} />
           </>
         ) : (
-          <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
+          <>
+            <IconButton name="albums-outline" label="Collections" onPress={() => router.push('/collections')} />
+            <IconButton name="add-circle-outline" label="Save a link" onPress={() => router.push('/add')} />
+          </>
         )
       }>
       <View style={styles.pad}>
@@ -153,7 +159,13 @@ export default function LibraryScreen() {
           <Notice icon="cloud-upload-outline" text={`${pending} change${pending === 1 ? '' : 's'} waiting to sync`} />
         </View>
       ) : null}
-      {selecting ? null : <CopiedLinkBanner />}
+      {selecting ? (
+        <View style={styles.collect}>
+          <Button label="Add to a collection" kind="plain" icon="albums-outline" onPress={() => setCollecting(true)} />
+        </View>
+      ) : (
+        <CopiedLinkBanner />
+      )}
       <LegendList
         data={items ?? []}
         keyExtractor={(a) => a.id}
@@ -164,6 +176,7 @@ export default function LibraryScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={items?.length ? undefined : styles.grow}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.textSecondary} />}
+        ListHeaderComponent={view === 'inbox' && !filtered ? <UpNext /> : null}
         ListEmptyComponent={
           items === undefined ? (
             error ? (
@@ -181,6 +194,7 @@ export default function LibraryScreen() {
         }
         renderItem={({ item }) => <Row item={item} selecting={selecting} selected={selected.has(item.id)} onOpen={open} onToggle={toggle} />}
       />
+      <AddToCollectionSheet visible={collecting} articleIds={selectedIds} onClose={() => setCollecting(false)} onAdded={done} />
     </Screen>
   );
 }
@@ -311,6 +325,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   grow: { flexGrow: 1 },
   pad: { paddingHorizontal: Spacing.three },
+  collect: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
   notice: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.one },
   banner: {
     flexDirection: 'row',

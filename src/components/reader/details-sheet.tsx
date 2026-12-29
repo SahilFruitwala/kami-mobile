@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 
+import { ArticleCollections } from '@/components/collections/collection-picker';
+import { NextInUpNext } from '@/components/collections/next-in-up-next';
 import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
 import { useFolders } from '@/hooks/use-library';
 import type { LocalItem } from '@/lib/db/items';
@@ -9,7 +11,7 @@ import { addTag, removeTag, setFolder, setNote } from '@/lib/library-actions';
 
 type Props = { visible: boolean; item: LocalItem; onClose: () => void; onDelete: () => void };
 
-/** Tags, folder, note and link actions for one article. */
+/** Tags, folder, collections, note and link actions for one article. */
 export function DetailsSheet({ visible, item, onClose, onDelete }: Props) {
   return (
     <Sheet visible={visible} onClose={onClose} title="Details">
@@ -26,6 +28,7 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
 
   return (
     <>
+      <NextInUpNext articleId={item.id} onOpen={onClose} />
       <ChipRow>
         {item.tags.map((t) => (
           <Chip key={t} label={`#${t} ✕`} selected onPress={() => void removeTag(item.id, t)} />
@@ -49,6 +52,7 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
           ))}
         </ChipRow>
       ) : null}
+      <ArticleCollections articleId={item.id} />
       <Field placeholder="Note on this article" value={note} onChangeText={setDraftNote} multiline />
       <Button
         label="Save note"

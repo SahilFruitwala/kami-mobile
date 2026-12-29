@@ -2,7 +2,7 @@ import { libraryApi } from '@/lib/api/library';
 import { LIBRARY_BOOT_LIMIT, type LibraryCursor } from '@/lib/api/types';
 import { clearAllData, getDb, getMeta, setMeta } from '@/lib/db';
 import { countItems, deleteItemsLocal, listFolders, replaceFolders, upsertItems } from '@/lib/db/items';
-import { itemIdsWithPendingWrites } from '@/lib/db/outbox';
+import { collectionWritesSettled, itemIdsWithPendingWrites, takeServerCollections } from '@/lib/db/outbox';
 import { clearImageCache } from '@/lib/reader-images';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
@@ -46,6 +46,7 @@ async function run(userId: string) {
   let first = true;
 
   do {
+    const settled = collectionWritesSettled();
     const page = await libraryApi.page({ limit: LIBRARY_BOOT_LIMIT, cursor });
     if (mine !== seq) return;
     if (first) {
@@ -54,9 +55,12 @@ async function run(userId: string) {
       first = false;
     }
     const dirty = await itemIdsWithPendingWrites();
-    const fresh = page.library.filter((i) => !dirty.has(i.id));
-    for (const i of page.library) seen.add(i.id);
-    await upsertItems(fresh.map((i) => ({ ...i, pending: false })));
+    // Up Next articles from later pages come along with the first, so the Library can lead with them at once.
+    const rows = [...page.library, ...(page.queued ?? [])];
+    for (const i of rows) seen.add(i.id);
+    await upsertItems(rows.filter((i) => !dirty.has(i.id)).map((i) => ({ ...i, pending: false })));
+    // After their articles. First page only; an older server never sends them, and what is here stays.
+    if (page.collections && mine === seq) await takeServerCollections(page.collections, settled);
     cursor = page.nextCursor;
   } while (cursor);
 

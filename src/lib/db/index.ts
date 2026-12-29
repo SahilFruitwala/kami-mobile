@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'kami.db';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Ordered, append-only migrations. Never edit a shipped step — add a new one. */
 const MIGRATIONS: Record<number, string> = {
@@ -61,6 +61,16 @@ const MIGRATIONS: Record<number, string> = {
     ALTER TABLE items ADD COLUMN tidy_state TEXT;
     ALTER TABLE items ADD COLUMN has_original INTEGER NOT NULL DEFAULT 0;
   `,
+  // Reading lists. `position` keeps the server's order (oldest first); the articles are a JSON array of ids in reading order.
+  3: `
+    CREATE TABLE collections (
+      id TEXT PRIMARY KEY NOT NULL,
+      position INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      is_up_next INTEGER NOT NULL DEFAULT 0,
+      article_ids_json TEXT NOT NULL DEFAULT '[]'
+    );
+  `,
 };
 
 async function migrate(db: SQLite.SQLiteDatabase) {
@@ -78,6 +88,8 @@ async function migrate(db: SQLite.SQLiteDatabase) {
   }
 }
 
+export type Db = SQLite.SQLiteDatabase;
+
 let opening: Promise<SQLite.SQLiteDatabase> | null = null;
 
 /** The app database; opened and migrated once. */
@@ -89,11 +101,31 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
   return opening;
 }
 
+let lastTransaction: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run `task` in a transaction, after any other one has finished. The app shares one connection, where a
+ * second BEGIN fails and rolls the first one back; and a read-then-write must not see a half-done change.
+ * Never call it from inside a task.
+ */
+export function transaction<T>(task: (db: Db) => Promise<T>): Promise<T> {
+  const run = lastTransaction.then(async () => {
+    const db = await getDb();
+    let result: T | undefined;
+    await db.withTransactionAsync(async () => {
+      result = await task(db);
+    });
+    return result as T;
+  });
+  lastTransaction = run.catch(() => undefined);
+  return run;
+}
+
 /* ---------- change notifications ---------- */
 
 /** Tables a change notification can name; listeners only re-run for the tables they read. */
-export type DbTable = 'items' | 'folders' | 'progress' | 'outbox' | 'meta';
-export const ALL_TABLES: readonly DbTable[] = ['items', 'folders', 'progress', 'outbox', 'meta'];
+export type DbTable = 'items' | 'folders' | 'progress' | 'outbox' | 'meta' | 'collections';
+export const ALL_TABLES: readonly DbTable[] = ['items', 'folders', 'progress', 'outbox', 'meta', 'collections'];
 
 type Listener = { fn: () => void; tables: readonly DbTable[] };
 const listeners = new Set<Listener>();
@@ -127,9 +159,8 @@ export async function setMeta(key: string, value: string) {
 
 /** Wipe every user table (sign-out / account switch). */
 export async function clearAllData() {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
-    await db.execAsync('DELETE FROM items; DELETE FROM folders; DELETE FROM progress; DELETE FROM outbox; DELETE FROM meta;');
-  });
+  await transaction((db) =>
+    db.execAsync('DELETE FROM items; DELETE FROM folders; DELETE FROM progress; DELETE FROM outbox; DELETE FROM meta; DELETE FROM collections;'),
+  );
   notifyDbChange(ALL_TABLES);
 }

@@ -18,3 +18,6 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 
 /** Trimmed text, or null when blank — so a cleared form field clears on the server. */
 export const blankToNull = (v: string) => v.trim() || null;
+
+/** Reading time: "8 min", "1h 5m". */
+export const formatMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.max(1, m)} min`);

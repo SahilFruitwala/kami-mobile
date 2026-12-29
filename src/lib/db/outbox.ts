@@ -1,6 +1,9 @@
 import type { LibraryItemPatch } from '@/lib/api/library';
+import { renameArticles, replayOnCollections, withoutArticle } from '@/lib/collection-ops';
+import { applyCollectionOp, type Collection, type CollectionOp } from '@/lib/collections';
 
-import { getDb, notifyDbChange } from './index';
+import { readCollections, writeCollections } from './collections';
+import { getDb, notifyDbChange, transaction, type Db } from './index';
 
 export type OutboxOp =
   | { kind: 'item.upsert'; itemId: string }
@@ -8,10 +11,11 @@ export type OutboxOp =
   | { kind: 'item.delete'; itemId: string }
   | { kind: 'folder.add'; id: string; name: string }
   | { kind: 'folder.rename'; id: string; name: string }
-  | { kind: 'folder.remove'; id: string };
+  | { kind: 'folder.remove'; id: string }
+  | CollectionOp;
 
 export type OutboxRow = { seq: number; op: OutboxOp; attempts: number; lastError: string | null; failed: boolean; createdAt: number };
-/** A failed row plus the title of the article it touches (null for folder ops or a deleted article). */
+/** A failed row plus the title of the article, or name of the collection, it touches (null for folder ops or a deleted one). */
 export type FailedRow = OutboxRow & { itemTitle: string | null };
 
 type DbRow = { seq: number; kind: string; item_id: string | null; payload_json: string; attempts: number; last_error: string | null; failed: number; created_at: number };
@@ -35,14 +39,13 @@ export function mergePatches(a: LibraryItemPatch, b: LibraryItemPatch): LibraryI
   return merged;
 }
 
-type Db = Awaited<ReturnType<typeof getDb>>;
-
 /** One queued write, inside the caller's transaction. */
 async function enqueueIn(db: Db, op: OutboxOp) {
   const itemId = opItemId(op);
   if (itemId && op.kind === 'item.delete') {
     const pending = await db.getAllAsync<{ kind: string }>('SELECT kind FROM outbox WHERE item_id = ? AND failed = 0', itemId);
     await db.runAsync('DELETE FROM outbox WHERE item_id = ?', itemId);
+    await rewriteCollectionOps(db, (queued) => withoutArticle(queued, itemId));
     // Never reached the server → nothing to delete there.
     if (pending.some((p) => p.kind === 'item.upsert')) return;
   }
@@ -63,11 +66,80 @@ async function enqueueIn(db: Db, op: OutboxOp) {
 /** Queue writes in one transaction. Coalesces patches per item and cancels pending work for a deleted item. */
 export async function enqueueAll(ops: readonly OutboxOp[]) {
   if (!ops.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     for (const op of ops) await enqueueIn(db, op);
   });
   notifyDbChange(['outbox']);
+}
+
+/** Pass every queued collection change through `fn`; null takes it off the queue. */
+async function rewriteCollectionOps(db: Db, fn: (op: CollectionOp) => CollectionOp | null) {
+  const rows = await db.getAllAsync<DbRow>("SELECT * FROM outbox WHERE kind LIKE 'collection%'");
+  for (const r of rows) {
+    const op = JSON.parse(r.payload_json) as CollectionOp;
+    const next = fn(op);
+    if (!next) await db.runAsync('DELETE FROM outbox WHERE seq = ?', r.seq);
+    else if (next !== op) await db.runAsync('UPDATE outbox SET payload_json = ? WHERE seq = ?', JSON.stringify(next), r.seq);
+  }
+}
+
+/** The server knows this article by another id: queued writes follow it, inside the caller's transaction. */
+export async function renameQueuedArticle(db: Db, from: string, to: string) {
+  await db.runAsync("UPDATE outbox SET item_id = ?, payload_json = json_set(payload_json, '$.itemId', ?) WHERE item_id = ?", to, to, from);
+  await rewriteCollectionOps(db, (op) => renameArticles(op, (id) => (id === from ? to : id)));
+}
+
+/* ---------- collections ---------- */
+
+/** Change collections here and queue the same change for the server, together. */
+export async function changeCollections(op: CollectionOp) {
+  await transaction(async (db) => {
+    await writeCollections(db, applyCollectionOp(await readCollections(db), op));
+    await enqueueIn(db, op);
+  });
+  notifyDbChange(['collections', 'outbox']);
+}
+
+/** The server's collections, with every change it hasn't confirmed on top (also those parked in Sync issues). */
+async function storeServerCollections(db: Db, collections: Collection[]) {
+  const rows = await db.getAllAsync<DbRow>("SELECT * FROM outbox WHERE kind LIKE 'collection%' OR kind = 'item.delete' ORDER BY seq ASC");
+  await writeCollections(db, replayOnCollections(collections, rows.map((r) => toRow(r).op)));
+}
+
+let settled = 0;
+/** Grows with each collection change the server has answered: a read begun before then may be out of date. */
+export const collectionWritesSettled = () => settled;
+
+/** Take the collections of a read begun when `collectionWritesSettled()` was `since`. Skipped when out of date. */
+export async function takeServerCollections(collections: Collection[], since: number) {
+  await transaction(async (db) => {
+    if (settled === since) await storeServerCollections(db, collections);
+  });
+  notifyDbChange(['collections']);
+}
+
+/** A collection change has its answer: off the queue, and show the collections the server now has (if known). */
+export async function settleCollectionOp(seq: number, collections: Collection[] | null) {
+  await transaction(async (db) => {
+    const { changes } = await db.runAsync('DELETE FROM outbox WHERE seq = ?', seq);
+    // Already gone: signed out while it was being sent, so the answer is about somebody else's library.
+    if (!changes) return;
+    settled += 1;
+    if (collections) await storeServerCollections(db, collections);
+  });
+  notifyDbChange(['collections', 'outbox']);
+}
+
+/** True when an earlier write this change builds on (saving its article, making its collection) is parked in Sync issues. */
+export async function waitsOnFailed(seq: number, op: CollectionOp): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<DbRow>("SELECT * FROM outbox WHERE failed = 1 AND seq < ? AND kind IN ('item.upsert', 'collectionCreate')", seq);
+  const articles = op.kind === 'collectionAdd' ? op.articleIds : 'articleId' in op ? [op.articleId] : [];
+  return rows.some((r) => {
+    const failed = toRow(r).op;
+    if (failed.kind === 'collectionCreate') return 'id' in op && op.id === failed.collection.id;
+    return failed.kind === 'item.upsert' && articles.includes(failed.itemId);
+  });
 }
 
 export const enqueue = (op: OutboxOp) => enqueueAll([op]);
@@ -99,7 +171,8 @@ export async function pendingCount(): Promise<number> {
 export async function listFailed(): Promise<FailedRow[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<DbRow & { title: string | null }>(
-    'SELECT o.*, i.title FROM outbox o LEFT JOIN items i ON i.id = o.item_id WHERE o.failed = 1 ORDER BY o.seq ASC',
+    `SELECT o.*, COALESCE(i.title, c.name) AS title FROM outbox o LEFT JOIN items i ON i.id = o.item_id
+       LEFT JOIN collections c ON c.id = json_extract(o.payload_json, '$.id') WHERE o.failed = 1 ORDER BY o.seq ASC`,
   );
   return rows.map((r) => ({ ...toRow(r), itemTitle: r.title }));
 }

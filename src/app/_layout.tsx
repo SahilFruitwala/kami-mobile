@@ -96,6 +96,9 @@ function RootNavigator() {
         <Stack.Screen name="compass/quarter/[id]" options={{ ...pushed, title: 'Quarter' }} />
         <Stack.Screen name="compass/year" options={{ ...pushed, title: 'Year' }} />
         <Stack.Screen name="library/organize" options={{ ...pushed, title: 'Folders & tags' }} />
+        <Stack.Screen name="collections/index" options={{ ...pushed, title: 'Collections' }} />
+        <Stack.Screen name="collections/[id]" options={{ ...pushed, title: '' }} />
+        <Stack.Screen name="collections/add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="save" options={{ presentation: 'modal' }} />
         <Stack.Screen name="share" options={{ presentation: 'modal' }} />
       </Stack.Protected>

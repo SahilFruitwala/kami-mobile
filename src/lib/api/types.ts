@@ -2,6 +2,7 @@
  * Request/response contracts shared with the KAMI web API.
  * Mirrors `../kami/src/lib/api/types.ts`, `src/lib/store.ts` and `src/lib/article-types.ts` — keep in sync.
  */
+import type { Collection } from '@/lib/collections';
 
 export type HighlightColorId = 'vermilion' | 'bamboo' | 'sumi';
 export const HIGHLIGHT_NOTE_MAX = 1000;
@@ -75,7 +76,12 @@ export type HighlightOp =
   | { op: 'remove'; id: string }
   | { op: 'update'; id: string; color?: HighlightColorId; note?: string };
 
-export type LibrarySnapshot = { library: LibraryItem[]; folders: Folder[] };
+export type LibrarySnapshot = {
+  library: LibraryItem[];
+  folders: Folder[];
+  /** Missing from servers and copies from before collections existed. */
+  collections?: Collection[];
+};
 
 /** Keyset cursor into the `saved_at DESC, id DESC` ordering. */
 export type LibraryCursor = { savedAt: number; id: string };
@@ -87,6 +93,10 @@ export type LibraryPage = {
   nextCursor: LibraryCursor | null;
   /** Total article count — first page only. */
   total: number | null;
+  /** Every collection, on the first page only. Missing from older servers. */
+  collections?: Collection[];
+  /** First page only: the next few unread Up Next articles that this page doesn't have. */
+  queued?: LibraryItem[];
 };
 
 export const LIBRARY_BOOT_LIMIT = 100;

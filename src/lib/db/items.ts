@@ -1,6 +1,9 @@
 import type { Folder, Highlight, LibraryItem, TidyState } from '@/lib/api/types';
+import { dropArticle, replaceArticle } from '@/lib/collections';
 
-import { getDb, notifyDbChange } from './index';
+import { editCollections } from './collections';
+import { getDb, notifyDbChange, transaction } from './index';
+import { renameQueuedArticle } from './outbox';
 
 type Row = {
   id: string;
@@ -106,6 +109,17 @@ export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
   return rows.map(toSummary);
 }
 
+/** The articles with these ids, wherever they are filed. Ids with no row here are left out. */
+export async function listItemsById(ids: readonly string[]): Promise<ItemSummary[]> {
+  if (!ids.length) return [];
+  const db = await getDb();
+  const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
+    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE id IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(ids),
+  );
+  return rows.map(toSummary);
+}
+
 /** Every tag in the library with how many articles carry it (case-insensitive, first spelling wins). */
 export async function listTags(): Promise<{ tag: string; count: number }[]> {
   const db = await getDb();
@@ -177,8 +191,7 @@ const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_n
 
 export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]) {
   if (!items.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     const stmt = await db.prepareAsync(UPSERT);
     try {
       for (const i of items) {
@@ -220,8 +233,7 @@ function patchSql(patch: LocalPatch): { sets: string[]; args: (string | number |
 export async function patchItemsLocal(entries: readonly { id: string; patch: LocalPatch }[]) {
   const work = entries.map((e) => ({ id: e.id, ...patchSql(e.patch) })).filter((e) => e.sets.length);
   if (!work.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     for (const w of work) await db.runAsync(`UPDATE items SET ${w.sets.join(', ')} WHERE id = ?`, [...w.args, w.id]);
   });
   notifyDbChange(['items']);
@@ -245,27 +257,28 @@ export const patchItemLocal = (id: string, patch: LocalPatch) => patchItemsLocal
 
 export async function deleteItemsLocal(ids: string[]) {
   if (!ids.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     for (const id of ids) {
       await db.runAsync('DELETE FROM items WHERE id = ?', id);
       await db.runAsync('DELETE FROM progress WHERE item_id = ?', id);
     }
+    // A deleted article leaves every collection.
+    await editCollections(db, (list) => ids.reduce(dropArticle, list));
   });
-  notifyDbChange(['items', 'progress']);
+  notifyDbChange(['items', 'progress', 'collections']);
 }
 
 /** The server may answer an upsert with a different id (URL dedup). */
 export async function remapItemId(oldId: string, newId: string) {
   if (oldId === newId) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     await db.runAsync('DELETE FROM items WHERE id = ?', newId);
     await db.runAsync('UPDATE items SET id = ? WHERE id = ?', newId, oldId);
-    await db.runAsync('UPDATE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
-    await db.runAsync('UPDATE outbox SET item_id = ? WHERE item_id = ?', newId, oldId);
+    await db.runAsync('UPDATE OR REPLACE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
+    await renameQueuedArticle(db, oldId, newId);
+    await editCollections(db, (list) => replaceArticle(list, oldId, newId));
   });
-  notifyDbChange(['items', 'progress', 'outbox']);
+  notifyDbChange(['items', 'progress', 'outbox', 'collections']);
 }
 
 /** Link-only saves still waiting for their article text, oldest first. */
@@ -289,8 +302,7 @@ export async function listFolders(): Promise<Folder[]> {
 }
 
 export async function replaceFolders(folders: Folder[]) {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     await db.runAsync('DELETE FROM folders');
     for (const f of folders) await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?)', f.id, f.name);
   });
@@ -304,8 +316,7 @@ export async function upsertFolderLocal(f: Folder) {
 }
 
 export async function deleteFolderLocal(id: string) {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     await db.runAsync('DELETE FROM folders WHERE id = ?', id);
     await db.runAsync('UPDATE items SET folder_id = NULL WHERE folder_id = ?', id);
   });
