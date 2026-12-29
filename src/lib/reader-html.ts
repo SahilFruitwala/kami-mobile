@@ -2,11 +2,15 @@
  * DOM helpers for the reader (run inside the reader's DOM component, never in the native runtime).
  *
  * - `prepareArticle` sanitises the stored article HTML, resolves image/link URLs and tags readable
- *   blocks (`data-b`) for read-aloud.
+ *   blocks (`data-b`) for read-aloud and headings (`data-toc`) for the contents list.
  * - `paintHighlights` wraps each saved quote in `<mark data-hid>` — the same first,
  *   whitespace-tolerant match as the web's `highlight-html.ts`, so highlights land identically.
  * - `selectionQuote` turns a text selection into the quote we store, widened to whole words.
  */
+
+import { markImageText } from './image-text';
+import { IMAGE_TEXT, PAIRED_HEADING } from './image-text-switch';
+import { TOC_HEADINGS, tocEntries, tocId, type TocEntry } from './reader-toc';
 
 const DROP = 'script, style, link, meta, iframe, frame, object, embed, form, input, button, select, textarea, noscript, template, svg, canvas, video, audio';
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, figcaption, dt, dd, td, th';
@@ -15,6 +19,8 @@ export type PreparedArticle = {
   html: string;
   /** Plain text of each `data-b` block, in document order (for read-aloud). */
   blocks: string[];
+  /** Contents list; each entry's heading carries its id as `data-toc`. */
+  headings: TocEntry[];
 };
 
 const absolute = (value: string, base: string) => {
@@ -25,14 +31,41 @@ const absolute = (value: string, base: string) => {
   }
 };
 
+/** Point an image at its address, or leave it to the native side to load. False when the address is unusable. */
+function setImageSource(img: Element, raw: string, articleUrl: string, apiOrigin: string, nativeImages: boolean): boolean {
+  // The app's own image proxy needs the session token, which only the native side can attach.
+  if (raw.startsWith('/api/') || (apiOrigin && raw.startsWith(`${apiOrigin}/api/`))) {
+    img.setAttribute('data-kami-src', raw.startsWith('/') ? `${apiOrigin}${raw}` : raw);
+    return true;
+  }
+  const src = raw && absolute(raw, articleUrl);
+  if (src && nativeImages && /^https?:/i.test(src)) {
+    // If the device can't fetch it (too large, not an image…), the page may still load it directly.
+    img.setAttribute('data-kami-src', src);
+    img.setAttribute('data-kami-direct', '');
+  } else if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
+  else return false;
+  return true;
+}
+
+/**
+ * The picture above the article, or '' when there is none or the text already opens with an image.
+ * Same rule as the web's `reader-view.tsx` (`hasLeadImage`); keep in sync.
+ */
+export function prepareHero(heroImage: string | null, html: string, articleUrl: string, apiOrigin: string, nativeImages = false): string {
+  if (!heroImage || /<img\b/i.test(html.slice(0, 1200))) return '';
+  const img = new DOMParser().parseFromString('<img alt="" decoding="async">', 'text/html').querySelector('img')!;
+  return setImageSource(img, heroImage, articleUrl, apiOrigin, nativeImages) ? img.outerHTML : '';
+}
+
 /**
  * `nativeImages`: hand every remote image to the native side (`data-kami-src`), which serves it from
  * the on-device image store — so pictures show offline. Otherwise only KAMI proxy images go native.
  */
 export function prepareArticle(html: string, articleUrl: string, apiOrigin: string, nativeImages = false): PreparedArticle {
-  const doc = new DOMParser().parseFromString(`<div id="kami-root">${html}</div>`, 'text/html');
+  const doc = new DOMParser().parseFromString(`<div id="kami-root">${markImageText(html)}</div>`, 'text/html');
   const root = doc.getElementById('kami-root');
-  if (!root) return { html: '', blocks: [] };
+  if (!root) return { html: '', blocks: [], headings: [] };
 
   root.querySelectorAll(DROP).forEach((el) => el.remove());
   root.querySelectorAll('*').forEach((el) => {
@@ -55,20 +88,7 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
     img.removeAttribute('height');
     img.setAttribute('loading', 'lazy');
     img.setAttribute('decoding', 'async');
-    if (!raw) return img.remove();
-    // The app's own image proxy needs the session token, which only the native side can attach.
-    if (raw.startsWith('/api/') || (apiOrigin && raw.startsWith(`${apiOrigin}/api/`))) {
-      img.setAttribute('data-kami-src', raw.startsWith('/') ? `${apiOrigin}${raw}` : raw);
-      return;
-    }
-    const src = absolute(raw, articleUrl);
-    if (src && nativeImages && /^https?:/i.test(src)) {
-      // If the device can't fetch it (too large, not an image…), the page may still load it directly.
-      img.setAttribute('data-kami-src', src);
-      img.setAttribute('data-kami-direct', '');
-    }
-    else if (src && /^(https?:|data:image\/)/i.test(src)) img.setAttribute('src', src);
-    else img.remove();
+    if (!setImageSource(img, raw, articleUrl, apiOrigin, nativeImages)) img.remove();
   });
 
   const blocks: string[] = [];
@@ -79,16 +99,21 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
     el.setAttribute('data-b', String(blocks.length));
     blocks.push(text);
   }
-  // Plain-text bodies with no block markup still get read aloud.
-  if (!blocks.length) {
+  // Plain-text bodies with no block markup still get read aloud, also when images in them were read.
+  if (!candidates.some((el) => el.hasAttribute('data-b') && !el.closest(IMAGE_TEXT))) {
     const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (text) {
+    if (text.replace(/\s/g, '') !== blocks.join('').replace(/\s/g, '')) {
+      candidates.forEach((el) => el.removeAttribute('data-b'));
+      blocks.length = 0;
       root.setAttribute('data-b', '0');
       blocks.push(text);
     }
   }
 
-  return { html: root.outerHTML, blocks };
+  const headings = [...root.querySelectorAll(TOC_HEADINGS)];
+  headings.forEach((el, i) => el.setAttribute('data-toc', tocId(i)));
+
+  return { html: root.outerHTML, blocks, headings: tocEntries(headings) };
 }
 
 /* ---------- highlights ---------- */
@@ -106,19 +131,23 @@ export const fromHighlightsKey = (key: string): PaintableHighlight[] =>
 
 const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function textNodes(root: Element): Text[] {
+/** Text to leave out when a quote isn't found as is: it ran across an image whose text was hidden, or not read yet. */
+const PASSES = ['', `${IMAGE_TEXT} > p:first-child`, IMAGE_TEXT];
+
+function textNodes(root: Element, without: string): Text[] {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
     if (!node.data.length || node.parentElement?.closest('mark[data-hid]')) continue;
+    if (without && node.parentElement?.closest(without)) continue;
     nodes.push(node);
   }
   return nodes;
 }
 
-function wrapQuote(root: Element, quote: string, id: string, color: string): boolean {
-  const nodes = textNodes(root);
+function wrapQuote(root: Element, quote: string, id: string, color: string, without: string): boolean {
+  const nodes = textNodes(root, without);
   if (!nodes.length) return false;
 
   let concat = '';
@@ -183,7 +212,15 @@ export function clearHighlights(root: Element) {
 export function paintHighlights(root: Element, highlights: PaintableHighlight[]) {
   clearHighlights(root);
   const sorted = [...highlights].sort((a, b) => b.text.length - a.text.length);
-  for (const h of sorted) if (h.text.trim()) wrapQuote(root, h.text, h.id, h.color);
+  const passes = root.querySelector(IMAGE_TEXT) ? PASSES : [''];
+  for (const h of sorted) if (h.text.trim()) passes.some((without) => wrapQuote(root, h.text, h.id, h.color, without));
+}
+
+/** Where a highlight starts on the page: its first visible mark. Null when its text isn't in the article. */
+export function highlightNode(root: Element | null, id: string): Element | null {
+  const marks = [...(root?.querySelectorAll('mark[data-hid]') ?? [])].filter((m) => m.getAttribute('data-hid') === id);
+  // The "Text in image" heading beside a switch is never shown.
+  return marks.find((m) => !m.closest(PAIRED_HEADING)) ?? marks[0]?.closest(IMAGE_TEXT) ?? null;
 }
 
 /* ---------- selection ---------- */
@@ -191,10 +228,25 @@ export function paintHighlights(root: Element, highlights: PaintableHighlight[])
 const WORD = /[\p{L}\p{N}_'’-]/u;
 const isWord = (c: string | undefined) => !!c && WORD.test(c);
 
+/** `Range.toString()` without text the page is hiding (an image's text while the image shows). */
+function visibleText(range: Range): string {
+  const root = range.commonAncestorContainer;
+  if (!(root instanceof Element) || !root.querySelector(`${IMAGE_TEXT}[hidden], ${PAIRED_HEADING}`)) return range.toString();
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let text = '';
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!range.intersectsNode(node) || node.parentElement?.closest(`${IMAGE_TEXT}[hidden], ${PAIRED_HEADING}`)) continue;
+    const from = node === range.startContainer ? range.startOffset : 0;
+    text += node.data.slice(from, node === range.endContainer ? range.endOffset : undefined);
+  }
+  return text;
+}
+
 /**
  * The text a selection covers, widened so it never starts or ends mid-word (dragging a handle a
- * letter short still saves the whole word). Uses `Range.toString()` — the same text-node
- * concatenation highlights are matched against — so a saved quote always finds its way back.
+ * letter short still saves the whole word). Joins text nodes the way highlights
+ * are matched, so a saved quote always finds its way back.
  */
 export function selectionQuote(range: Range): string {
   const r = range.cloneRange();
@@ -210,5 +262,5 @@ export function selectionQuote(range: Range): string {
     while (o < d.length && isWord(d[o]) && isWord(d[o - 1])) o++;
     r.setEnd(r.endContainer, o);
   }
-  return r.toString().replace(/\s+/g, ' ').trim();
+  return visibleText(r).replace(/\s+/g, ' ').trim();
 }

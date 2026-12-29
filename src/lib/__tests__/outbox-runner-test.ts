@@ -8,7 +8,7 @@ jest.mock('@/lib/api/library', () => ({
   libraryApi: { items: { patch: jest.fn(), remove: jest.fn(), upsert: jest.fn() }, folders: { add: jest.fn(), rename: jest.fn(), remove: jest.fn() } },
 }));
 jest.mock('@/lib/db/items', () => ({}));
-jest.mock('@/lib/db/outbox', () => ({ nextPending: jest.fn(), removeOp: jest.fn(), recordFailure: jest.fn() }));
+jest.mock('@/lib/db/outbox', () => ({ claimNext: jest.fn(), doneSending: jest.fn(), removeOp: jest.fn(), recordFailure: jest.fn() }));
 jest.mock('expo-network', () => ({ getNetworkStateAsync: async () => ({ isConnected: true }) }));
 
 const db = jest.mocked(outbox);
@@ -17,7 +17,7 @@ const api = jest.mocked(libraryApi);
 /** Serve these rows in order; a row stays at the head of the queue until removed or recorded. */
 function queue(rows: outbox.OutboxRow[]) {
   const pending = [...rows];
-  db.nextPending.mockImplementation(async () => pending[0] ?? null);
+  db.claimNext.mockImplementation(async () => pending[0] ?? null);
   db.removeOp.mockImplementation(async (seq) => {
     pending.splice(pending.findIndex((r) => r.seq === seq), 1);
   });

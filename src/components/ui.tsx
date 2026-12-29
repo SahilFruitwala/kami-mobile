@@ -99,9 +99,10 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
   );
 }
 
-export function ChipRow({ children }: { children: ReactNode }) {
+/** `flush` drops the page margin, inside a sheet or page that has its own. */
+export function ChipRow({ children, flush }: { children: ReactNode; flush?: boolean }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRowScroll} contentContainerStyle={styles.chipRow}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRowScroll} contentContainerStyle={[styles.chipRow, flush && styles.chipRowFlush]}>
       {children}
     </ScrollView>
   );
@@ -305,6 +306,7 @@ const styles = StyleSheet.create({
   chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.pill, borderWidth: StyleSheet.hairlineWidth },
   chipRowScroll: { flexGrow: 0, flexShrink: 0 },
   chipRow: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
+  chipRowFlush: { paddingHorizontal: 0 },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.five, flex: 1 },
   center: { textAlign: 'center' },
   button: { flexDirection: 'row', gap: 6, paddingVertical: 12, paddingHorizontal: 18, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center' },

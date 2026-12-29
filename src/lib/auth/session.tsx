@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { setTokenProvider, setUnauthorizedHandler } from '@/lib/api/client';
+import { clearBulkSave } from '@/lib/bulk-save-store';
 import { queryClient } from '@/lib/query-client';
 import { resetLocalData, syncNow } from '@/lib/sync/bootstrap';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
@@ -44,8 +45,9 @@ function ClerkEffects() {
   useEffect(() => {
     if (isLoaded && !isSignedIn && !wiped.current) {
       wiped.current = true;
-      // Cached server data (feeds, shelves…) belongs to the previous account too.
+      // Cached server data (shelves…) belongs to the previous account too.
       queryClient.clear();
+      clearBulkSave();
       void resetLocalData();
     }
     if (isSignedIn) wiped.current = false;

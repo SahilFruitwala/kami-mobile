@@ -22,6 +22,26 @@ describe('linksIn', () => {
   it('accepts one bare domain per line', () => {
     expect(linksIn('a.com\nb.com')).toEqual(['https://a.com/', 'https://b.com/']);
   });
+  it('drops repeats, but not links that differ only in case', () => {
+    expect(linksIn('https://example.com/watch?v=abC\nhttps://example.com/watch?v=aBc, https://EXAMPLE.com/watch?v=abC')).toEqual([
+      'https://example.com/watch?v=abC',
+      'https://example.com/watch?v=aBc',
+    ]);
+  });
+  it('splits on commas between links, also without https', () => {
+    expect(linksIn('https://a.com/1,https://b.com/2; www.c.com/3 d.com, e.com,f.com')).toEqual([
+      'https://a.com/1', 'https://b.com/2', 'https://www.c.com/3', 'https://d.com/', 'https://e.com/', 'https://f.com/',
+    ]);
+  });
+  it('drops list marks and punctuation around a link, but keeps what belongs to it', () => {
+    expect(linksIn('- https://a.com/1.\n2. (https://b.com/2)\n• 9to5mac.com\n[x](https://c.com/3)')).toEqual([
+      'https://a.com/1', 'https://b.com/2', 'https://9to5mac.com/', 'https://c.com/3',
+    ]);
+    expect(linksIn('https://en.wikipedia.org/wiki/Tea_(drink) https://d.com/a,b')).toEqual(['https://en.wikipedia.org/wiki/Tea_(drink)', 'https://d.com/a,b']);
+  });
+  it('ignores words and email addresses', () => {
+    expect(linksIn('Hello, me@site.com e.g. this 3.5')).toEqual([]);
+  });
 });
 
 describe('findUrl', () => {

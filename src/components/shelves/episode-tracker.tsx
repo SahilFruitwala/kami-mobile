@@ -1,20 +1,33 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useMarkSeason, useSeasonEpisodes, useShelfMutations, useShowSeasons } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
+import { sharedProgressNote } from '@/lib/shelf-sharing';
 
 import { ShelfBar } from './shelf-bar';
 
-/** Seasons with watched counts; expand one to tick episodes (TMDB numbering). */
-export function EpisodeTracker({ id }: { id: string }) {
+/** On a shared shelf, clearing a season clears it for the others too, so ask first. */
+function clearSeason(sharedShelf: string | undefined, season: string, clear: () => void) {
+  if (!sharedShelf) return clear();
+  Alert.alert(`Clear ${season} for everyone?`, sharedProgressNote(sharedShelf), [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Clear', style: 'destructive', onPress: clear },
+  ]);
+}
+
+/**
+ * Seasons with watched counts; expand one to tick episodes (TMDB numbering).
+ * `sharedShelf`: the name of the shared shelf the series is on, if it is.
+ */
+export function EpisodeTracker({ id, sharedShelf }: { id: string; sharedShelf?: string }) {
   const theme = useTheme();
-  const { data, isPending, error } = useShowSeasons(id);
-  const markSeason = useMarkSeason(id);
+  const { data, isPending, error } = useShowSeasons(id, sharedShelf != null);
+  const markSeason = useMarkSeason(id, sharedShelf != null);
   const [open, setOpen] = useState<number | null>(null);
 
   if (isPending) return <ActivityIndicator color={theme.textSecondary} style={styles.left} />;
@@ -44,6 +57,7 @@ export function EpisodeTracker({ id }: { id: string }) {
       {data.seasons.map((s) => {
         const expanded = open === s.season;
         const complete = s.episodeCount > 0 && s.watchedCount >= s.episodeCount;
+        const mark = () => markSeason.mutate({ season: s.season, watched: !complete });
         return (
           <View key={s.season} style={[styles.season, { borderTopColor: theme.border }]}>
             <View style={styles.seasonHead}>
@@ -72,13 +86,13 @@ export function EpisodeTracker({ id }: { id: string }) {
                   accessibilityLabel={complete ? `Clear ${s.name}` : `Mark ${s.name} watched`}
                   disabled={markSeason.isPending}
                   hitSlop={8}
-                  onPress={() => markSeason.mutate({ season: s.season, watched: !complete })}
+                  onPress={() => (complete ? clearSeason(sharedShelf, s.name, mark) : mark())}
                   style={[styles.box, { borderColor: complete ? theme.accent : theme.border, backgroundColor: complete ? theme.accent : theme.background }]}>
                   {complete ? <Ionicons name="checkmark" size={16} color={theme.onAccent} /> : null}
                 </Pressable>
               ) : null}
             </View>
-            {expanded ? <SeasonEpisodes id={id} season={s.season} /> : null}
+            {expanded ? <SeasonEpisodes id={id} season={s.season} name={s.name} sharedShelf={sharedShelf} /> : null}
           </View>
         );
       })}
@@ -86,10 +100,10 @@ export function EpisodeTracker({ id }: { id: string }) {
   );
 }
 
-function SeasonEpisodes({ id, season }: { id: string; season: number }) {
+function SeasonEpisodes({ id, season, name, sharedShelf }: { id: string; season: number; name: string; sharedShelf?: string }) {
   const theme = useTheme();
-  const { data: episodes, isPending } = useSeasonEpisodes(id, season);
-  const { toggleEpisode, seasonWatched } = useShelfMutations();
+  const { data: episodes, isPending } = useSeasonEpisodes(id, season, sharedShelf != null);
+  const { toggleEpisode, seasonWatched } = useShelfMutations(sharedShelf != null);
 
   if (isPending) return <ActivityIndicator color={theme.textSecondary} style={styles.left} />;
   if (!episodes?.length) {
@@ -100,13 +114,14 @@ function SeasonEpisodes({ id, season }: { id: string; season: number }) {
     );
   }
   const all = episodes.every((e) => e.watched);
+  const markAll = () => seasonWatched.mutate({ id, season, numbers: episodes.map((e) => e.number), watched: !all });
 
   return (
     <View style={styles.episodes}>
       <Pressable
         accessibilityRole="button"
         disabled={seasonWatched.isPending}
-        onPress={() => seasonWatched.mutate({ id, season, numbers: episodes.map((e) => e.number), watched: !all })}>
+        onPress={() => (all ? clearSeason(sharedShelf, name, markAll) : markAll())}>
         <ThemedText type="small" style={[styles.seasonAll, { color: theme.accent }]}>
           {all ? 'Clear whole season' : 'Mark whole season watched'}
         </ThemedText>
@@ -117,7 +132,7 @@ function SeasonEpisodes({ id, season }: { id: string; season: number }) {
           accessibilityRole="checkbox"
           accessibilityState={{ checked: e.watched }}
           accessibilityLabel={`S${e.season}E${e.number} ${e.title}`}
-          onPress={() => toggleEpisode.mutate({ id, season: e.season, number: e.number })}
+          onPress={() => toggleEpisode.mutate({ id, season: e.season, number: e.number, watched: !e.watched })}
           style={styles.episode}>
           <View style={[styles.box, styles.smallBox, { borderColor: e.watched ? theme.accent : theme.border, backgroundColor: e.watched ? theme.accent : theme.background }]}>
             {e.watched ? <Ionicons name="checkmark" size={13} color={theme.onAccent} /> : null}

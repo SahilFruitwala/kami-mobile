@@ -1,5 +1,7 @@
 # KAMI Mobile — Roadmap & gap analysis
 
+> **2026-12-08:** the web app removed Feeds, Extracts and Trips and added Compass, Gist, Tidy and server narration. Mobile's Feeds/Extracts/Trips were deleted; the page/tab inventory below is stale where it mentions them. See [`PARITY.md`](./PARITY.md) for the current plan.
+
 > Snapshot of what stands between the current code and the v1 described in [`SPEC.md`](./SPEC.md) and [`DESIGN.md`](./DESIGN.md), plus the target page and Settings inventory. Written 2026-10-08. Tick items off as they land.
 
 ## Where it stands
@@ -13,7 +15,7 @@
 
 ### P0 — blocks talking to the server
 
-- [ ] **M0 backend change** (SPEC §4.3, web repo): CSRF skip for bearer-without-cookie. Needs owner sign-off (SPEC §15 Q1).
+- [x] **M0 backend change** (SPEC §4.3): done in web `src/start.ts` (CSRF skips bearer-without-cookie).
 - [ ] **Environment:** `.env` with `EXPO_PUBLIC_API_URL` (LAN IP for devices) and `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`; register `com.sahilfruitwala.kami` on Clerk's Native applications page.
 - [x] Sign-out clears the React Query cache (no cross-account feed/shelf data).
 - [x] 401 retry fetches a fresh Clerk token (`getToken({ skipCache: true })`) instead of resending the cached one.
@@ -41,7 +43,7 @@
 
 ## Pages
 
-Tabs: **Library · Feeds · Shelves · Vault · More**
+Tabs: **Library · Shelves · Vault · More** (Compass joins in PARITY.md phase 2)
 
 | Route | Page | Contents |
 |---|---|---|

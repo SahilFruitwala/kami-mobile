@@ -1,6 +1,11 @@
-import type { Folder, Highlight, LibraryItem } from '@/lib/api/types';
+import type { Folder, Highlight, LibraryItem, TidyState } from '@/lib/api/types';
+import { dropArticle, replaceArticle } from '@/lib/collections';
+import { cleanFolderName, editsSinceSave, hasText, isUntouched, textOf, withPatch, type ArticleText } from '@/lib/library-item';
+import { DEFAULT_SORT, hasTag, likePattern, matchesQuery, type FolderFilter, type LibrarySort, type LibraryTab } from '@/lib/filter-library';
 
-import { getDb, notifyDbChange } from './index';
+import { editCollections } from './collections';
+import { getDb, notifyDbChange, transaction, type Db } from './index';
+import { answeredSince, enqueueIn, itemIdsWithPendingWrites, renameQueuedArticle, renameQueuedFolder, takeOff, type OutboxOp } from './outbox';
 
 type Row = {
   id: string;
@@ -24,6 +29,8 @@ type Row = {
   tags_json: string;
   highlights_json: string;
   pending: number;
+  tidy_state: TidyState | null;
+  has_original: number;
 };
 
 /** A list row: everything except the (large) article body. */
@@ -31,7 +38,7 @@ export type ItemSummary = Omit<LibraryItem, 'contentHtml'> & { pending: boolean 
 export type LocalItem = LibraryItem & { pending: boolean };
 
 const SUMMARY_COLUMNS =
-  'id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending';
+  'id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending, tidy_state, has_original';
 
 function parseJson<T>(raw: string, fallback: T): T {
   try {
@@ -63,41 +70,76 @@ function toSummary(r: Omit<Row, 'content_html'>): ItemSummary {
     tags: parseJson<string[]>(r.tags_json, []),
     highlights: parseJson<Highlight[]>(r.highlights_json, []),
     pending: !!r.pending,
+    tidyState: r.tidy_state ?? undefined,
+    hasOriginal: !!r.has_original,
   };
 }
 
 export type ItemFilter = {
-  view: 'inbox' | 'archive' | 'favorites';
-  folderId?: string | null;
-  tag?: string;
+  view: LibraryTab;
+  favoritesOnly?: boolean;
+  /** Default: all. */
+  folder?: FolderFilter;
+  tag?: string | null;
+  /** Only articles without any tag ("Unsorted"). */
+  untagged?: boolean;
   query?: string;
+  sort?: LibrarySort;
+};
+
+/** What a search looks through, joined as on the web. The article body is not part of it. */
+const SEARCH_TEXT = `title || ' ' || author || ' ' || site_name || ' ' || excerpt || ' ' || note
+  || ' ' || coalesce((SELECT group_concat(value, ' ') FROM json_each(tags_json)), '')
+  || CASE tags_json WHEN '[]' THEN '' ELSE ' ' END
+  || coalesce((SELECT group_concat(coalesce(json_extract(value, '$.text'), '') || ' ' || coalesce(json_extract(value, '$.note'), ''), ' ') FROM json_each(highlights_json)), '')`;
+
+// Ties keep the library's own order, newest first.
+const ORDER_BY: Record<LibrarySort, string> = {
+  newest: 'saved_at DESC, id DESC',
+  oldest: 'saved_at ASC, id DESC',
+  longest: 'reading_minutes DESC, saved_at DESC, id DESC',
+  shortest: 'reading_minutes ASC, saved_at DESC, id DESC',
+  // Put in alphabetical order below: SQLite can't sort accented letters.
+  title: 'saved_at DESC, id DESC',
 };
 
 export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
   const db = await getDb();
-  const where: string[] = [];
-  const args: (string | number)[] = [];
-  if (filter.view === 'inbox') where.push('archived = 0');
-  else if (filter.view === 'archive') where.push('archived = 1');
-  else where.push('favorited = 1');
-  if (filter.folderId) {
+  const { tag, sort = DEFAULT_SORT, folder = 'all' } = filter;
+  const query = filter.query?.trim() ?? '';
+  const where = [filter.view === 'archive' ? 'archived = 1' : 'archived = 0'];
+  const args: string[] = [];
+  if (filter.favoritesOnly) where.push('favorited = 1');
+  if (folder === 'none') where.push('folder_id IS NULL');
+  else if (folder !== 'all') {
     where.push('folder_id = ?');
-    args.push(filter.folderId);
+    args.push(folder);
   }
-  if (filter.tag) {
-    // Tags are stored as a JSON array of strings; match the exact quoted tag, case-insensitively.
-    where.push('lower(tags_json) LIKE ?');
-    args.push(`%${JSON.stringify(filter.tag.toLowerCase())}%`);
+  if (filter.untagged) where.push("tags_json = '[]'");
+  if (tag) {
+    where.push("EXISTS (SELECT 1 FROM json_each(tags_json) WHERE value LIKE ? ESCAPE '\\')");
+    args.push(likePattern(tag));
   }
-  const q = filter.query?.trim().toLowerCase();
-  if (q) {
-    where.push("(lower(title) LIKE ? OR lower(site_name) LIKE ? OR lower(author) LIKE ? OR lower(excerpt) LIKE ? OR lower(tags_json) LIKE ?)");
-    const like = `%${q.replace(/[%_]/g, '')}%`;
-    args.push(like, like, like, like, like);
+  if (query) {
+    where.push(`${SEARCH_TEXT} LIKE ? ESCAPE '\\'`);
+    args.push(`%${likePattern(query)}%`);
   }
   const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
-    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE ${where.join(' AND ')} ORDER BY saved_at DESC, id DESC`,
+    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE ${where.join(' AND ')} ORDER BY ${ORDER_BY[sort]}`,
     args,
+  );
+  // The patterns let a few extra rows through when the text has accented letters.
+  const items = rows.map(toSummary).filter((i) => (!tag || hasTag(i, tag)) && matchesQuery(i, query));
+  return sort === 'title' ? items.sort((a, b) => a.title.localeCompare(b.title)) : items;
+}
+
+/** The articles with these ids, wherever they are filed. Ids with no row here are left out. */
+export async function listItemsById(ids: readonly string[]): Promise<ItemSummary[]> {
+  if (!ids.length) return [];
+  const db = await getDb();
+  const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
+    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE id IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(ids),
   );
   return rows.map(toSummary);
 }
@@ -147,14 +189,20 @@ export async function storageStats(): Promise<{ items: number; bodyChars: number
   return { items: r?.n ?? 0, bodyChars: r?.chars ?? 0 };
 }
 
+/** Articles with no tags and no folder: what Auto-organize works on (link-only stubs are skipped). */
+export async function countUnfiled(): Promise<number> {
+  const db = await getDb();
+  return (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE tags_json = '[]' AND folder_id IS NULL AND archived = 0"))?.n ?? 0;
+}
+
 export async function countItems(): Promise<number> {
   const db = await getDb();
   return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM items'))?.n ?? 0;
 }
 
 // Library list pages are lean (`contentHtml: ''`), so an empty body never clobbers a cached one.
-const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending, tidy_state, has_original)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
     url = excluded.url, canonical_url = excluded.canonical_url, title = excluded.title, author = excluded.author,
     site_name = excluded.site_name, source = excluded.source, word_count = excluded.word_count,
@@ -162,24 +210,40 @@ const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_n
     content_html = CASE WHEN excluded.content_html != '' THEN excluded.content_html ELSE items.content_html END,
     hero_image = excluded.hero_image, published = excluded.published, saved_at = excluded.saved_at,
     archived = excluded.archived, favorited = excluded.favorited, folder_id = excluded.folder_id, note = excluded.note,
-    tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending`;
+    tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending,
+    tidy_state = COALESCE(excluded.tidy_state, items.tidy_state), has_original = excluded.has_original`;
+
+async function writeItems(db: Db, items: readonly (LibraryItem & { pending?: boolean })[]) {
+  const stmt = await db.prepareAsync(UPSERT);
+  try {
+    for (const i of items) {
+      await stmt.executeAsync([
+        i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
+        i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
+        i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
+        i.tidyState ?? null, i.hasOriginal ? 1 : 0,
+      ]);
+    }
+  } finally {
+    await stmt.finalizeAsync();
+  }
+}
 
 export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]) {
   if (!items.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
-    const stmt = await db.prepareAsync(UPSERT);
-    try {
-      for (const i of items) {
-        await stmt.executeAsync([
-          i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
-          i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
-          i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
-        ]);
-      }
-    } finally {
-      await stmt.finalizeAsync();
-    }
+  await transaction((db) => writeItems(db, items));
+  notifyDbChange(['items']);
+}
+
+/**
+ * Take a page of the server's articles that was asked for when `answersSoFar()` was `since`. Left alone: articles with
+ * changes the server doesn't have yet, or only got since. `wanted` says whether the page is still for this account.
+ */
+export async function takeServerItems(items: readonly LibraryItem[], since: number, wanted: () => boolean) {
+  await transaction(async (db) => {
+    if (!wanted()) return;
+    const dirty = await itemIdsWithPendingWrites(db);
+    await writeItems(db, items.filter((i) => !dirty.has(i.id) && !answeredSince(since, i.id)).map((i) => ({ ...i, pending: false })));
   });
   notifyDbChange(['items']);
 }
@@ -208,9 +272,56 @@ function patchSql(patch: LocalPatch): { sets: string[]; args: (string | number |
 export async function patchItemsLocal(entries: readonly { id: string; patch: LocalPatch }[]) {
   const work = entries.map((e) => ({ id: e.id, ...patchSql(e.patch) })).filter((e) => e.sets.length);
   if (!work.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     for (const w of work) await db.runAsync(`UPDATE items SET ${w.sets.join(', ')} WHERE id = ?`, [...w.args, w.id]);
+  });
+  notifyDbChange(['items']);
+}
+
+/**
+ * Take the server's copy of an article's text and Tidy state without touching the user's own
+ * edits (tags, note, folder, highlights), which may still be waiting in the outbox.
+ */
+export async function applyServerCopy(id: string, copy: Pick<LibraryItem, 'contentHtml' | 'wordCount' | 'readingMinutes'> & { tidyState?: TidyState; hasOriginal?: boolean }) {
+  const db = await getDb();
+  await db.runAsync(
+    `UPDATE items SET content_html = CASE WHEN ? != '' THEN ? ELSE content_html END,
+       word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ? WHERE id = ?`,
+    copy.contentHtml, copy.contentHtml, copy.wordCount, copy.readingMinutes, copy.tidyState ?? null, copy.hasOriginal ? 1 : 0, id,
+  );
+  notifyDbChange(['items']);
+}
+
+/** Store an article's text, and nothing of the reader's own. False when the article is no longer here under this id. */
+export async function saveText(id: string, t: ArticleText): Promise<boolean> {
+  const db = await getDb();
+  const { changes } = await db.runAsync(
+    `UPDATE items SET title = ?, author = ?, site_name = ?, excerpt = ?, content_html = ?, word_count = ?, reading_minutes = ?,
+       hero_image = ?, published = ?, pending = 0 WHERE id = ?`,
+    t.title, t.author, t.siteName, t.excerpt, t.contentHtml, t.wordCount, t.readingMinutes, t.heroImage, t.published, id,
+  );
+  notifyDbChange(['items']);
+  return changes > 0;
+}
+
+/** Synced articles whose text isn't on this device yet, newest first. Bare links (no words) have none to fetch. */
+export async function idsMissingText(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string }>("SELECT id FROM items WHERE content_html = '' AND pending = 0 AND word_count > 0 ORDER BY saved_at DESC");
+  return rows.map((r) => r.id);
+}
+
+/** Store the text of articles that still have none here, with a single change notification. Text that arrived meanwhile stays. */
+export async function fillMissingText(copies: readonly LibraryItem[]) {
+  if (!copies.length) return;
+  await transaction(async (db) => {
+    for (const c of copies) {
+      await db.runAsync(
+        `UPDATE items SET content_html = ?, word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ?
+          WHERE id = ? AND content_html = '' AND pending = 0`,
+        c.contentHtml, c.wordCount, c.readingMinutes, c.tidyState ?? null, c.hasOriginal ? 1 : 0, c.id,
+      );
+    }
   });
   notifyDbChange(['items']);
 }
@@ -219,27 +330,73 @@ export const patchItemLocal = (id: string, patch: LocalPatch) => patchItemsLocal
 
 export async function deleteItemsLocal(ids: string[]) {
   if (!ids.length) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     for (const id of ids) {
       await db.runAsync('DELETE FROM items WHERE id = ?', id);
       await db.runAsync('DELETE FROM progress WHERE item_id = ?', id);
     }
+    // A deleted article leaves every collection.
+    await editCollections(db, (list) => ids.reduce(dropArticle, list));
   });
-  notifyDbChange(['items', 'progress']);
+  notifyDbChange(['items', 'progress', 'collections']);
 }
 
-/** The server may answer an upsert with a different id (URL dedup). */
-export async function remapItemId(oldId: string, newId: string) {
+/** The article goes by another id from now on, inside the caller's transaction. A row already there under it stays. */
+async function remapItem(db: Db, oldId: string, newId: string) {
   if (oldId === newId) return;
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM items WHERE id = ?', newId);
-    await db.runAsync('UPDATE items SET id = ? WHERE id = ?', newId, oldId);
-    await db.runAsync('UPDATE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
-    await db.runAsync('UPDATE outbox SET item_id = ? WHERE item_id = ?', newId, oldId);
+  if (await db.getFirstAsync('SELECT id FROM items WHERE id = ?', newId)) await db.runAsync('DELETE FROM items WHERE id = ?', oldId);
+  else await db.runAsync('UPDATE items SET id = ? WHERE id = ?', newId, oldId);
+  await db.runAsync('UPDATE OR REPLACE progress SET item_id = ? WHERE item_id = ?', newId, oldId);
+  await renameQueuedArticle(db, oldId, newId);
+  await editCollections(db, (list) => replaceArticle(list, oldId, newId));
+}
+
+/**
+ * The server answered a queued save with its article: `saved`, made just now if `isNew`. Take it under its id, put what
+ * the reader did here on top, and queue that as an ordinary edit in the save's place. All at once, so an app that is
+ * closed at any point either repeats the whole save (the server then finds the article it made) or has it done.
+ */
+export async function adoptSaved(seq: number, localId: string, saved: LibraryItem, isNew: boolean) {
+  await transaction(async (db) => {
+    const row = await db.getFirstAsync<{ payload_json: string }>('SELECT payload_json FROM outbox WHERE seq = ?', seq);
+    if (!row) return; // signed out while it was being sent
+    const { target = null, at } = JSON.parse(row.payload_json) as Extract<OutboxOp, { kind: 'item.upsert' }>;
+    await takeOff(db, seq);
+
+    const deletion = await db.getFirstAsync<{ seq: number }>("SELECT seq FROM outbox WHERE item_id = ? AND kind = 'item.delete' AND seq > ?", localId, seq);
+    if (deletion) {
+      // Deleted here meanwhile. That was about this save, not about an article the account already had.
+      if (!isNew && saved.id !== localId && (hasText(saved.contentHtml) || !isUntouched(saved))) await db.runAsync('DELETE FROM outbox WHERE seq = ?', deletion.seq);
+      else {
+        await db.runAsync("UPDATE outbox SET payload_json = json_remove(payload_json, '$.savedUrl') WHERE seq = ?", deletion.seq);
+        await renameQueuedArticle(db, localId, saved.id);
+      }
+      return;
+    }
+
+    const r = await db.getFirstAsync<Row>('SELECT * FROM items WHERE id = ?', localId);
+    if (!r) return;
+    const here = { ...toSummary(r), contentHtml: r.content_html };
+    await remapItem(db, localId, saved.id);
+
+    // An untouched one may be ours from a save whose answer got lost.
+    const edits = editsSinceSave(here, saved, isNew || isUntouched(saved) ? null : target);
+    const later = await db.getAllAsync<{ payload_json: string }>("SELECT payload_json FROM outbox WHERE item_id = ? AND kind = 'item.patch' ORDER BY seq", saved.id);
+    let next: LocalItem = { ...saved, contentHtml: '', pending: here.pending };
+    if (hasText(saved.contentHtml)) next = { ...saved, pending: false };
+    else if (hasText(here.contentHtml)) {
+      next = { ...next, ...textOf(here), pending: false };
+      await enqueueIn(db, { kind: 'item.text', itemId: saved.id });
+    }
+    if (edits) {
+      next = withPatch(next, edits);
+      const op: OutboxOp = { kind: 'item.patch', itemId: saved.id, patch: edits, at: edits.archived ? at : undefined };
+      await db.runAsync('INSERT INTO outbox (seq, kind, item_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)', seq, op.kind, saved.id, JSON.stringify(op), Date.now());
+    }
+    for (const l of later) next = withPatch(next, (JSON.parse(l.payload_json) as Extract<OutboxOp, { kind: 'item.patch' }>).patch);
+    await writeItems(db, [next]);
   });
-  notifyDbChange(['items', 'progress', 'outbox']);
+  notifyDbChange(['items', 'progress', 'outbox', 'collections']);
 }
 
 /** Link-only saves still waiting for their article text, oldest first. */
@@ -262,13 +419,34 @@ export async function listFolders(): Promise<Folder[]> {
   return db.getAllAsync<Folder>('SELECT id, name FROM folders ORDER BY lower(name)');
 }
 
-export async function replaceFolders(folders: Folder[]) {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+/** Take the server's folders (see `takeServerItems`), with changes it doesn't have yet on top. */
+export async function takeServerFolders(folders: readonly Folder[], since: number, wanted: () => boolean) {
+  await transaction(async (db) => {
+    if (!wanted() || answeredSince(since)) return;
     await db.runAsync('DELETE FROM folders');
     for (const f of folders) await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?)', f.id, f.name);
+    const queued = await db.getAllAsync<{ payload_json: string }>("SELECT payload_json FROM outbox WHERE kind LIKE 'folder.%' ORDER BY seq");
+    for (const q of queued) {
+      const op = JSON.parse(q.payload_json) as OutboxOp;
+      if (op.kind === 'folder.add') await db.runAsync('INSERT OR IGNORE INTO folders (id, name) VALUES (?, ?)', op.id, cleanFolderName(op.name));
+      else if (op.kind === 'folder.rename') await db.runAsync('UPDATE folders SET name = ? WHERE id = ?', cleanFolderName(op.name), op.id);
+      else if (op.kind === 'folder.remove') await db.runAsync('DELETE FROM folders WHERE id = ?', op.id);
+    }
   });
   notifyDbChange(['folders']);
+}
+
+/** The server has a queued new folder: as `saved`, which is one it already had when the names match. */
+export async function adoptFolder(seq: number, localId: string, saved: Folder) {
+  await transaction(async (db) => {
+    if (!(await takeOff(db, seq)) || saved.id === localId) return;
+    // Deleted here meanwhile: only the delete has to find it.
+    const { changes } = await db.runAsync('DELETE FROM folders WHERE id = ?', localId);
+    if (changes) await db.runAsync('INSERT OR IGNORE INTO folders (id, name) VALUES (?, ?)', saved.id, saved.name);
+    await db.runAsync('UPDATE items SET folder_id = ? WHERE folder_id = ?', saved.id, localId);
+    await renameQueuedFolder(db, localId, saved.id);
+  });
+  notifyDbChange(['folders', 'items', 'outbox']);
 }
 
 export async function upsertFolderLocal(f: Folder) {
@@ -278,8 +456,7 @@ export async function upsertFolderLocal(f: Folder) {
 }
 
 export async function deleteFolderLocal(id: string) {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await transaction(async (db) => {
     await db.runAsync('DELETE FROM folders WHERE id = ?', id);
     await db.runAsync('UPDATE items SET folder_id = NULL WHERE folder_id = ?', id);
   });
@@ -305,15 +482,29 @@ export async function setProgress(itemId: string, value: number) {
 
 /* ---------- vault ---------- */
 
-export type VaultHighlight = Highlight & { itemId: string; itemTitle: string };
+/** One highlight with what the Vault needs of its article. `highlight` is exactly what is stored, so it can be put back. */
+export type VaultSlip = {
+  item: Pick<LibraryItem, 'id' | 'url' | 'title' | 'author' | 'siteName' | 'savedAt' | 'tags' | 'favorited'>;
+  highlight: Highlight;
+};
 
-/** Every highlight across the library, newest first. */
-export async function listAllHighlights(): Promise<VaultHighlight[]> {
+/** Every highlight across the library, by article, newest article first. */
+export async function listAllHighlights(): Promise<VaultSlip[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<{ id: string; title: string; highlights_json: string }>(
-    "SELECT id, title, highlights_json FROM items WHERE highlights_json != '[]'",
+  const rows = await db.getAllAsync<Pick<Row, 'id' | 'url' | 'title' | 'author' | 'site_name' | 'saved_at' | 'tags_json' | 'favorited' | 'highlights_json'>>(
+    "SELECT id, url, title, author, site_name, saved_at, tags_json, favorited, highlights_json FROM items WHERE highlights_json != '[]' ORDER BY saved_at DESC, id DESC",
   );
-  return rows
-    .flatMap((r) => parseJson<Highlight[]>(r.highlights_json, []).map((h) => ({ ...h, itemId: r.id, itemTitle: r.title })))
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return rows.flatMap((r) => {
+    const item: VaultSlip['item'] = {
+      id: r.id,
+      url: r.url,
+      title: r.title,
+      author: r.author,
+      siteName: r.site_name,
+      savedAt: r.saved_at,
+      tags: parseJson<string[]>(r.tags_json, []),
+      favorited: !!r.favorited,
+    };
+    return parseJson<Highlight[]>(r.highlights_json, []).map((highlight) => ({ item, highlight }));
+  });
 }

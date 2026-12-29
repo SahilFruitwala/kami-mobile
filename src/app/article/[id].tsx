@@ -1,30 +1,43 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { memo, useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useHideMiniPlayer } from '@/components/player/use-mini-player';
+import { AudioSheet } from '@/components/reader/audio-sheet';
+import { ContentsSheet } from '@/components/reader/contents-sheet';
 import { DetailsSheet } from '@/components/reader/details-sheet';
+import { FOCUS_DOCK_SPACE, FocusDock } from '@/components/reader/focus-dock';
+import { GistSheet } from '@/components/reader/gist-sheet';
 import { HighlightPanel } from '@/components/reader/highlight-panel';
-import ReaderBody, { type EndAction, type ReaderLook } from '@/components/reader/reader-body';
+import ReaderBody, { type EndAction, type Jump, type ReaderLook } from '@/components/reader/reader-body';
+import { ReaderHeader, type ListenButton } from '@/components/reader/reader-header';
 import { TypographySheet } from '@/components/reader/typography-sheet';
 import { useBodyFetch } from '@/components/reader/use-body-fetch';
+import { useFocusMode } from '@/components/reader/use-focus-mode';
 import { useReadAloud } from '@/components/reader/use-read-aloud';
 import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
-import { Button, Empty, IconButton, ProgressBar } from '@/components/ui';
+import { Button, Empty, ProgressBar } from '@/components/ui';
 import { HighlightColors, Papers, Spacing, paperTheme, type HighlightColor } from '@/constants/theme';
+import { useAiStatus, useAutoTidy } from '@/hooks/use-ai';
 import { useLatest } from '@/hooks/use-latest';
 import { useItem, useSavedProgress } from '@/hooks/use-library';
+import { useNarration } from '@/hooks/use-narration';
+import { useNextArticle } from '@/hooks/use-next-article';
 import { ThemeOverride } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/api/client';
 import type { Highlight } from '@/lib/api/types';
 import { setProgress, type LocalItem } from '@/lib/db/items';
 import { addHighlight, removeHighlight, removeItems, restoreHighlight, setArchived, setFavorited, updateHighlight } from '@/lib/library-actions';
+import { pause as pauseNarration, trackOf, useNarrationStore } from '@/lib/narration/player';
 import { READER_FONTS, usePrefs } from '@/lib/prefs';
 import { fromHighlightsKey, highlightsKey } from '@/lib/reader-html';
 import { readerImage } from '@/lib/reader-images';
+import type { TocEntry } from '@/lib/reader-toc';
+import { columnLayout } from '@/lib/reader-width';
 
 /** WebView options for the page: it scrolls itself, so the native view stays still. */
 const DOM_PROPS = { style: { flex: 1 }, containerStyle: { flex: 1 }, bounces: false, scrollEnabled: false } as const;
@@ -81,6 +94,16 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const [clearSel, setClearSel] = useState(0);
   const [typeSheet, setTypeSheet] = useState(false);
   const [details, setDetails] = useState(false);
+  const [gist, setGist] = useState(false);
+  const [audio, setAudio] = useState(false);
+  const [contents, setContents] = useState(false);
+  const [headings, setHeadings] = useState<TocEntry[]>([]);
+  const [activeHeading, setActiveHeading] = useState<string | null>(null);
+  const [jump, setJump] = useState<Jump | null>(null);
+  const jumpTo = (kind: Jump['kind'], target: string) => setJump((j) => ({ kind, id: target, nonce: (j?.nonce ?? 0) + 1 }));
+  const next = useNextArticle(item.id);
+  const ai = useAiStatus();
+  useAutoTidy(item, ai.enabled);
   const [readFraction, setReadFraction] = useState(savedProgress);
 
   const blocks = useRef<string[]>([]);
@@ -93,7 +116,25 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
   const missingBody = !item.contentHtml;
   const body = useBodyFetch(item.id, missingBody);
   const voice = useReadAloud({ rate: prefs.ttsRate, voice: prefs.ttsVoice });
-  const toggleSpeak = () => (voice.speaking != null ? voice.stop() : voice.start(blocks.current, firstVisible.current));
+  // One voice at a time: narration started from here or the mini player quiets the phone's voice, and the other way round.
+  const stopVoice = voice.stop;
+  useEffect(() => useNarrationStore.subscribe((now, before) => now.playing && !before.playing && stopVoice()), [stopVoice]);
+  const toggleSpeak = () => {
+    if (voice.speaking != null) return stopVoice();
+    pauseNarration();
+    voice.start(blocks.current, firstVisible.current);
+  };
+  // Server-made audio, when the account has narration. It plays app-wide and carries on after the reader closes.
+  const narration = useNarration(item.id, ai.narration);
+  const playingHere = useNarrationStore((s) => s.playing && s.articleId === item.id);
+  const speaking = voice.speaking;
+  const stoppable = !ai.narration && speaking != null;
+  const listen: ListenButton = {
+    icon: stoppable ? 'stop-circle-outline' : 'headset-outline',
+    label: stoppable ? 'Stop listening' : 'Listen',
+    active: playingHere || speaking != null,
+    onPress: () => (ai.narration ? setAudio(true) : toggleSpeak()),
+  };
 
   /* ---------- highlight panel ---------- */
 
@@ -104,6 +145,12 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
     setNote('');
     setClearSel((n) => n + 1);
   }, []);
+
+  const focus = useFocusMode(() => {
+    if (panelOpen) closePanel();
+    return panelOpen;
+  });
+  useHideMiniPlayer(item.id, focus.on && !focus.dockVisible);
 
   const openHighlight = (h: Highlight) => {
     setQuote(null);
@@ -154,7 +201,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
 
   /* ---------- page wiring: stable callbacks that read the latest state ---------- */
 
-  const latest = useLatest({ item, panelOpen, noteOpen, openHighlight, closePanel });
+  const latest = useLatest({ item, panelOpen, noteOpen, openHighlight, closePanel, focus, next });
 
   const page = useMemo(
     () => ({
@@ -171,6 +218,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
       },
       onTap: async () => {
         if (latest.current.panelOpen) latest.current.closePanel();
+        else if (latest.current.focus.on) latest.current.focus.toggleDock();
       },
       onOpenLink: async (href: string) => {
         if (/^https?:\/\//i.test(href)) await WebBrowser.openBrowserAsync(href);
@@ -186,11 +234,19 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
       onBlocks: async (texts: string[]) => {
         blocks.current = texts;
       },
+      onHeadings: async (entries: TocEntry[]) => setHeadings(entries),
+      onActiveHeading: async (hid: string | null) => setActiveHeading(hid),
+      onJumpMissed: async () => showToast('That highlight is no longer in the text'),
       onEndAction: async (action: EndAction) => {
-        const it = latest.current.item;
-        if (action === 'archive') {
+        const { item: it, next: following } = latest.current;
+        const open = following && ({ pathname: '/article/[id]', params: { id: following.id } } as const);
+        if (action === 'next') {
+          if (open) router.replace(open);
+        } else if (action === 'archive') {
           await setArchived([it.id], !it.archived);
-          if (!it.archived) router.back();
+          if (it.archived) return;
+          router.back();
+          if (open) showToast(`Archived. ${following.label}: ${following.title}`, { label: 'Read', onPress: () => router.push(open) });
         } else if (action === 'favorite') await setFavorited([it.id], !it.favorited);
         else if (action === 'details') setDetails(true);
         else await WebBrowser.openBrowserAsync(it.url);
@@ -211,44 +267,35 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
       font: READER_FONTS[prefs.font].css,
       fontSize: prefs.fontSize,
       lineHeight: prefs.lineHeight,
+      ...columnLayout(prefs.columnWidth),
     }),
-    [paper, prefs.font, prefs.fontSize, prefs.lineHeight],
+    [paper, prefs.font, prefs.fontSize, prefs.lineHeight, prefs.columnWidth],
   );
 
   // Rows are re-read on every local change; only re-paint when a highlight actually changed.
   const paintKey = highlightsKey(item.highlights);
   const paintable = useMemo(() => fromHighlightsKey(paintKey), [paintKey]);
   const byline = [item.siteName, item.author, item.readingMinutes ? `${item.readingMinutes} min` : ''].filter(Boolean).join(' · ');
-  const speaking = voice.speaking;
+  const percent = Math.round(readFraction * 100);
+  const openContents = headings.length && !missingBody ? () => setContents(true) : undefined;
 
   return (
     <ThemeOverride.Provider value={theme}>
       <SafeAreaView edges={['top']} style={[styles.flex, { backgroundColor: paper.bg }]}>
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.bar}>
-            <IconButton name="chevron-back" label="Back" onPress={() => router.back()} />
-            <View style={styles.barRight}>
-              <IconButton
-                name={speaking != null ? 'stop-circle-outline' : 'headset-outline'}
-                label={speaking != null ? 'Stop listening' : 'Listen'}
-                active={speaking != null}
-                onPress={toggleSpeak}
-              />
-              <IconButton
-                name={item.favorited ? 'heart' : 'heart-outline'}
-                label={item.favorited ? 'Unfavorite' : 'Favorite'}
-                active={item.favorited}
-                onPress={() => void setFavorited([item.id], !item.favorited)}
-              />
-              <IconButton
-                name={item.archived ? 'arrow-undo-outline' : 'archive-outline'}
-                label={item.archived ? 'Move to inbox' : 'Archive'}
-                onPress={() => void setArchived([item.id], !item.archived)}
-              />
-              <IconButton name="text-outline" label="Typography" onPress={() => setTypeSheet(true)} />
-              <IconButton name="ellipsis-horizontal" label="Details" onPress={() => setDetails(true)} />
-            </View>
-          </View>
+          {focus.on ? null : (
+            <ReaderHeader
+              item={item}
+              listen={listen}
+              gistOpen={gist}
+              onBack={() => router.back()}
+              onContents={openContents}
+              onFocus={missingBody ? undefined : focus.enter}
+              onGist={ai.enabled ? () => setGist(true) : undefined}
+              onTypography={() => setTypeSheet(true)}
+              onDetails={() => setDetails(true)}
+            />
+          )}
 
           {missingBody ? (
             <View style={styles.status}>
@@ -267,25 +314,33 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               nativeImages={prefs.offlineImages}
               title={item.title}
               byline={byline}
+              heroImage={item.heroImage}
               highlights={paintable}
               activeId={editing}
               inks={HighlightColors}
               look={look}
               initialProgress={prefs.resume ? savedProgress : 0}
-              bottomInset={panelOpen ? panelH : 0}
+              bottomInset={panelOpen ? panelH : focus.on ? insets.bottom + FOCUS_DOCK_SPACE : 0}
               clearSelection={clearSel}
+              jump={jump}
               speaking={speaking}
               archived={item.archived}
               favorited={item.favorited}
+              nextTitle={next?.title ?? null}
+              nextLabel={next?.label ?? ''}
               {...page}
             />
           )}
 
-          {panelOpen ? null : (
+          {panelOpen || focus.on ? null : (
             <View style={{ marginBottom: insets.bottom }}>
               <ProgressBar value={readFraction} height={2} />
             </View>
           )}
+
+          {focus.dockVisible && !panelOpen ? (
+            <FocusDock percent={percent} listen={listen} onBack={() => router.back()} onContents={openContents} onExit={focus.exit} />
+          ) : null}
 
           {panelOpen ? (
             <HighlightPanel
@@ -308,7 +363,29 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
         </KeyboardAvoidingView>
 
         <TypographySheet visible={typeSheet} onClose={() => setTypeSheet(false)} />
-        <DetailsSheet visible={details} item={item} onClose={() => setDetails(false)} onDelete={confirmDelete} />
+        <ContentsSheet
+          visible={contents}
+          entries={headings}
+          active={activeHeading}
+          percent={percent}
+          onJump={(hid) => jumpTo('heading', hid)}
+          onClose={() => setContents(false)}
+        />
+        <AudioSheet
+          visible={audio}
+          onClose={() => setAudio(false)}
+          narration={narration}
+          track={trackOf(item)}
+          deviceVoice={{ speaking: speaking != null, toggle: toggleSpeak }}
+        />
+        <GistSheet visible={gist} item={item} onClose={() => setGist(false)} />
+        <DetailsSheet
+          visible={details}
+          item={item}
+          onClose={() => setDetails(false)}
+          onDelete={confirmDelete}
+          onJump={(hid) => jumpTo('highlight', hid)}
+        />
       </SafeAreaView>
     </ThemeOverride.Provider>
   );
@@ -316,7 +393,5 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.two },
-  barRight: { flexDirection: 'row', alignItems: 'center' },
   status: { flex: 1, gap: Spacing.three, padding: Spacing.four },
 });

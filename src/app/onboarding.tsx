@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandMark } from '@/components/brand';
 import { ThemedText } from '@/components/themed-text';
 import { Button, type IconName } from '@/components/ui';
-import { Fonts, HighlightColors, MaxContentWidth, Spacing } from '@/constants/theme';
+import { HighlightColors, Serif, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/lib/prefs';
 
@@ -33,8 +33,8 @@ const PAGES: Page[] = [
   {
     key: 'more',
     icon: 'albums-outline',
-    title: 'Feeds, shelves and trips',
-    body: 'Follow blogs and newsletters, track films, series and books, and plan trips — the same KAMI as on the web.',
+    title: 'Shelves and your library, everywhere',
+    body: 'Track films, series and books next to what you read — the same KAMI account as on the web.',
   },
 ];
 
@@ -109,7 +109,7 @@ export default function OnboardingScreen() {
 /** A line of text with the three inks, for the highlight page. */
 function InkSample() {
   const theme = useTheme();
-  const base = { color: theme.text, fontFamily: Fonts.serif, fontSize: 17, lineHeight: 28 };
+  const base = { color: theme.text, fontFamily: Serif.regular, fontSize: 17, lineHeight: 28 };
   return (
     <Text style={[base, styles.sample]}>
       Reading is <Text style={{ backgroundColor: HighlightColors.vermilion }}>a quiet conversation</Text> with someone who{' '}

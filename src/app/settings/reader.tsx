@@ -2,15 +2,22 @@ import { Picker, Slider, Switch } from '@expo/ui';
 
 import { ControlRow, GroupedList, InfoRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { HIGHLIGHT_INKS, PAPER_TONES } from '@/constants/theme';
+import { useAiStatus } from '@/hooks/use-ai';
+import { useAllowance } from '@/hooks/use-narration';
 import { useVoices } from '@/hooks/use-voices';
+import { SPEEDS, words } from '@/lib/narration/format';
+import { NARRATION_VOICES } from '@/lib/narration/voices';
 import { capitalize } from '@/lib/format';
 import { FONT_SIZE, LINE_HEIGHTS, READER_FONT_IDS, READER_FONTS, TTS_RATE, usePrefs } from '@/lib/prefs';
+import { READER_WIDTHS } from '@/lib/reader-width';
 
 /** Reader defaults — the same preferences the in-article `Aa` panel changes. */
 export default function ReaderSettingsScreen() {
   const prefs = usePrefs((s) => s.prefs);
   const { setPrefs } = usePrefs.getState();
   const { data: voices } = useVoices();
+  const { narration } = useAiStatus();
+  const { data: allowance } = useAllowance(narration);
   // A voice that was uninstalled falls back to the system default.
   const voice = voices?.some((v) => v.id === prefs.ttsVoice) ? prefs.ttsVoice! : '';
 
@@ -35,6 +42,13 @@ export default function ReaderSettingsScreen() {
           <Picker selectedValue={prefs.lineHeight} onValueChange={(lineHeight) => setPrefs({ lineHeight })}>
             {LINE_HEIGHTS.map((l) => (
               <Picker.Item key={l.value} label={l.label} value={l.value} />
+            ))}
+          </Picker>
+        </ControlRow>
+        <ControlRow title="Column width">
+          <Picker selectedValue={prefs.columnWidth} onValueChange={(columnWidth) => setPrefs({ columnWidth })}>
+            {READER_WIDTHS.map((w, i) => (
+              <Picker.Item key={w.label} label={w.label} value={i} />
             ))}
           </Picker>
         </ControlRow>
@@ -94,6 +108,29 @@ export default function ReaderSettingsScreen() {
           <NoteText>More voices can be downloaded in your device’s accessibility settings (Spoken Content / Text-to-speech).</NoteText>
         </SectionFooter>
       </Section>
+
+      {narration ? (
+        <Section title="Narrated audio">
+          <ControlRow title="Voice for new audio">
+            <Picker selectedValue={prefs.narrationVoice} onValueChange={(narrationVoice) => setPrefs({ narrationVoice })}>
+              {NARRATION_VOICES.map((v) => (
+                <Picker.Item key={v.id} label={`${v.name} · ${v.accent}`} value={v.id} />
+              ))}
+            </Picker>
+          </ControlRow>
+          <ControlRow title="Playback speed">
+            <Picker selectedValue={String(prefs.narrationSpeed)} onValueChange={(v) => setPrefs({ narrationSpeed: Number(v) })}>
+              {SPEEDS.map((n) => (
+                <Picker.Item key={n} label={`${n}×`} value={String(n)} />
+              ))}
+            </Picker>
+          </ControlRow>
+          {allowance?.enabled ? <InfoRow title="Allowance left" value={`about ${words(allowance.available).toLocaleString()} words`} /> : null}
+          <SectionFooter>
+            <NoteText>Audio is made on KAMI’s server only when you ask for it from an article, and it syncs your place with the web.</NoteText>
+          </SectionFooter>
+        </Section>
+      ) : null}
     </GroupedList>
   );
 }

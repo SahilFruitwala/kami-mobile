@@ -5,29 +5,43 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Cover } from '@/components/cover';
+import { PlaceFields } from '@/components/shelves/place-fields';
+import { PickedPlace, PlaceSearch } from '@/components/shelves/place-search';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Field, IconButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useDebounced } from '@/hooks/use-debounced';
-import { useLinkPreview, useLookup, useShelfMutations } from '@/hooks/use-shelves';
+import { useSharedShelf, useSharedShelves } from '@/hooks/use-shared-shelves';
+import { useLinkPreview, useLookup, usePlaceSearch, usePlaceSearchAvailable, useShelfMutations } from '@/hooks/use-shelves';
 import { useTheme } from '@/hooks/use-theme';
 import { describeError, isNotConfigured } from '@/lib/api/errors';
-import type { LookupResult, ShelfDuplicate, ShelfTab } from '@/lib/api/types';
-import { statusLabels, tabFromSegment } from '@/lib/shelves';
+import type { ItemStatus, LookupResult, PlaceResult, ShelfDuplicate, ShelfTab } from '@/lib/api/types';
+import { pickedPlace } from '@/lib/places';
+import { shelfIdFrom, switcherFor } from '@/lib/shelf-sharing';
+import { SHELF_TABS, isPlaceTab, statusLabels, statusText, tabFromSegment, toNewShelfItem } from '@/lib/shelves';
 
 const TYPES: { tab: ShelfTab; label: string; hint: string }[] = [
   { tab: 'movie', label: 'Movie', hint: 'Search movies by title' },
   { tab: 'tv', label: 'Series', hint: 'Search series by title' },
   { tab: 'book', label: 'Book', hint: 'Search books by title or author' },
   { tab: 'wishlist', label: 'Wishlist', hint: 'Paste a product link' },
+  { tab: 'place', label: 'Place', hint: 'Name and city' },
+  { tab: 'restaurant', label: 'Restaurant', hint: 'Name and city' },
 ];
 
 const metaLine = (m: Record<string, string>) => [m.year, m.genre, m.author].filter(Boolean).join(' · ');
 
-/** Add to a shelf: find it (TMDB / Open Library / link preview) → check the details → save (web `AddShelfDialog`). */
+/**
+ * Add to a shelf: find it (TMDB / Open Library / link preview) → check the details → save (web `AddShelfDialog`).
+ * Places are typed in by hand, with a Google search step first when the server has a key for it.
+ * With a `shelf` param it adds to that shared shelf, and the type is the shelf's.
+ */
 export default function AddShelfScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; shelf?: string }>();
+  const shelfId = shelfIdFrom(params.shelf);
+  const shared = useSharedShelf(shelfId).data;
+  const sharedShelves = useSharedShelves().data;
   const [tab, setTab] = useState<ShelfTab>(() => tabFromSegment(params.tab) ?? 'movie');
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query.trim());
@@ -37,24 +51,38 @@ export default function AddShelfScreen() {
   const [link, setLink] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [metadata, setMetadata] = useState<Record<string, string>>({});
-  const [duplicates, setDuplicates] = useState<ShelfDuplicate[]>([]);
+  /** Matches already on the shelf, with the status being saved so "Add anyway" keeps it. */
+  const [duplicates, setDuplicates] = useState<{ matches: ShelfDuplicate[]; status: 'to_try' | 'done' } | null>(null);
+  const [googlePlace, setGooglePlace] = useState<PlaceResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const m = useShelfMutations();
+  const m = useShelfMutations(shelfId != null);
   const preview = useLinkPreview();
   const lookup = useLookup(tab, manual ? '' : debounced);
   const type = TYPES.find((t) => t.tab === tab)!;
   const labels = statusLabels(tab);
-  const showForm = manual || title !== '';
+  const isPlace = isPlaceTab(tab);
+  const placeStatus = usePlaceSearchAvailable(isPlace);
+  const placeSearch = usePlaceSearch();
+  /** Nothing to search with: places go straight to the form. */
+  const formOnly = isPlace && !placeStatus.checking && !placeStatus.available;
+  const showForm = manual || title !== '' || googlePlace != null || formOnly;
   const blockDuplicates = tab === 'movie' || tab === 'tv';
   const saving = m.add.isPending || m.duplicates.isPending;
+  /** Which shelf it goes on, when there is more than one. */
+  const target = shelfId
+    ? { name: shared?.name ?? 'a shared shelf', seenBy: 'Everyone on it will see this, notes included.' }
+    : switcherFor(sharedShelves, tab, undefined).show
+      ? { name: `My ${SHELF_TABS.find((t) => t.tab === tab)!.label.toLowerCase()}`, seenBy: 'Only you can see it.' }
+      : null;
 
   const clearPick = () => {
     setTitle('');
     setLink('');
     setImageUrl('');
     setMetadata({});
-    setDuplicates([]);
+    setGooglePlace(null);
+    setDuplicates(null);
     setError(null);
   };
 
@@ -62,6 +90,7 @@ export default function AddShelfScreen() {
     setTab(t);
     setQuery('');
     setManual(false);
+    placeSearch.reset();
     clearPick();
   };
 
@@ -70,8 +99,13 @@ export default function AddShelfScreen() {
     setLink(r.link ?? '');
     setImageUrl(r.imageUrl ?? '');
     setMetadata(r.metadata);
-    setDuplicates([]);
+    setDuplicates(null);
     setError(null);
+  };
+
+  const pickPlace = (searched: string, place: PlaceResult) => {
+    pick(pickedPlace(searched, place.placeId));
+    setGooglePlace(place);
   };
 
   const fetchByUrl = async () => {
@@ -96,25 +130,16 @@ export default function AddShelfScreen() {
   const save = async (status: 'to_try' | 'done') => {
     if (!title.trim() || saving) return;
     setError(null);
-    if (duplicates.length === 0) {
+    if (!duplicates) {
       try {
-        const found = await m.duplicates.mutateAsync({ tab, title: title.trim(), tmdbId: metadata.tmdbId });
-        if (found.length) return setDuplicates(found);
+        const found = await m.duplicates.mutateAsync({ tab, shelfId, title: title.trim(), tmdbId: metadata.tmdbId });
+        if (found.length) return setDuplicates({ matches: found, status });
       } catch (e) {
         return setError(describeError(e, 'Duplicate check failed.'));
       }
     } else if (blockDuplicates) return;
     try {
-      const cleaned = Object.fromEntries(Object.entries(metadata).filter(([, v]) => v.trim() !== ''));
-      await m.add.mutateAsync({
-        tab,
-        title: title.trim(),
-        notes: notes.trim() || undefined,
-        link: link.trim() || undefined,
-        imageUrl: imageUrl.trim() || undefined,
-        metadata: Object.keys(cleaned).length ? cleaned : undefined,
-        status,
-      });
+      await m.add.mutateAsync({ tab, shelfId, ...toNewShelfItem({ title, notes, link, imageUrl, metadata }, status) });
       router.back();
     } catch (e) {
       setError(describeError(e, "Couldn't save that item."));
@@ -127,17 +152,39 @@ export default function AddShelfScreen() {
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.head}>
-          <ThemedText type="heading">{showForm ? 'Check the details' : `Add a ${type.label.toLowerCase()}`}</ThemedText>
+          <ThemedText type="heading">{showForm && !formOnly ? 'Check the details' : `Add a ${type.label.toLowerCase()}`}</ThemedText>
           <IconButton name="close" label="Close" color={theme.textSecondary} onPress={() => router.back()} />
         </View>
-        <ChipRow>
-          {TYPES.map((t) => (
-            <Chip key={t.tab} label={t.label} selected={tab === t.tab} onPress={() => switchTab(t.tab)} />
-          ))}
-        </ChipRow>
+        {shelfId ? null : (
+          <ChipRow>
+            {TYPES.map((t) => (
+              <Chip key={t.tab} label={t.label} selected={tab === t.tab} onPress={() => switchTab(t.tab)} />
+            ))}
+          </ChipRow>
+        )}
 
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-          {!showForm ? (
+          {target ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Adding to <ThemedText type="smallBold">{target.name}</ThemedText>. {target.seenBy}
+            </ThemedText>
+          ) : null}
+          {!showForm && isPlace ? (
+            placeStatus.checking ? (
+              <ActivityIndicator color={theme.textSecondary} style={styles.spinner} />
+            ) : (
+              <PlaceSearch
+                key={tab}
+                tab={tab}
+                search={placeSearch}
+                onPick={pickPlace}
+                onManual={(name) => {
+                  setTitle(name);
+                  setManual(true);
+                }}
+              />
+            )
+          ) : !showForm ? (
             <>
               {tab === 'wishlist' ? (
                 <View style={styles.inline}>
@@ -203,7 +250,8 @@ export default function AddShelfScreen() {
             </>
           ) : (
             <>
-              {imageUrl || metaLine(metadata) || metadata.overview || metadata.description ? (
+              {googlePlace ? <PickedPlace place={googlePlace} /> : null}
+              {!isPlace && (imageUrl || metaLine(metadata) || metadata.overview || metadata.description) ? (
                 <View style={[styles.preview, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
                   {imageUrl ? <Image source={imageUrl} style={styles.previewImage} contentFit="cover" /> : null}
                   <View style={styles.flex}>
@@ -221,15 +269,20 @@ export default function AddShelfScreen() {
                 </View>
               ) : null}
               <Field
-                placeholder="Title"
+                placeholder={isPlace ? 'Name' : 'Title'}
+                accessibilityLabel={isPlace ? 'Name' : 'Title'}
+                maxLength={300}
                 value={title}
                 onChangeText={(t) => {
                   setTitle(t);
-                  setDuplicates([]);
+                  setDuplicates(null);
                 }}
-                autoCapitalize="sentences"
-                autoFocus={manual && !title}
+                autoCapitalize={isPlace ? 'words' : 'sentences'}
+                autoFocus={(manual || formOnly) && !title}
               />
+              {isPlaceTab(tab) ? (
+                <PlaceFields tab={tab} values={metadata} onChange={(field, value) => setMetadata((m) => ({ ...m, [field]: value }))} />
+              ) : null}
               <Field
                 placeholder="Notes — who recommended it, why it's on the list…"
                 value={notes}
@@ -239,23 +292,18 @@ export default function AddShelfScreen() {
                 style={styles.notes}
               />
               <Field placeholder="Link (optional)" keyboardType="url" value={link} onChangeText={setLink} />
-              {manual ? <Field placeholder="Image URL (optional)" keyboardType="url" value={imageUrl} onChangeText={setImageUrl} /> : null}
+              {manual || isPlace ? <Field placeholder="Image URL (optional)" keyboardType="url" value={imageUrl} onChangeText={setImageUrl} /> : null}
 
-              {duplicates.length ? (
+              {duplicates ? (
                 <View style={[styles.warn, { borderColor: theme.danger }]}>
                   <ThemedText type="smallBold" themeColor="danger">
-                    {blockDuplicates ? 'Already on your shelf' : 'Looks like you already have this'}
+                    {shelfId ? `Already on ${shared?.name ?? 'this shared shelf'}` : 'Already on your shelf'}
                   </ThemedText>
-                  {duplicates.map((d) => (
+                  {duplicates.matches.map((d) => (
                     <ThemedText key={d.id} type="small">
-                      “{d.title}” · {d.status === 'done' ? labels.done : labels.toTry}
+                      “{d.title}” · {statusText(tab, d.status as ItemStatus)}
                     </ThemedText>
                   ))}
-                  {blockDuplicates ? null : (
-                    <ThemedText type="caption" themeColor="textSecondary">
-                      Save again to add it anyway.
-                    </ThemedText>
-                  )}
                 </View>
               ) : null}
               {error ? (
@@ -264,31 +312,33 @@ export default function AddShelfScreen() {
                 </ThemedText>
               ) : null}
 
-              <View style={styles.inline}>
+              {duplicates && blockDuplicates ? (
+                <Button label="Done" onPress={() => router.back()} />
+              ) : duplicates ? (
+                <Button label="Add anyway" onPress={() => save(duplicates.status)} disabled={!title.trim() || saving} />
+              ) : (
+                <View style={styles.inline}>
+                  <Button label={`Add · ${labels.toTry}`} onPress={() => save('to_try')} disabled={!title.trim() || saving} style={styles.flex} />
+                  <Button label={labels.done} kind="plain" onPress={() => save('done')} disabled={!title.trim() || saving} />
+                </View>
+              )}
+              {formOnly ? null : (
                 <Button
-                  label={`Add · ${labels.toTry}`}
-                  onPress={() => save('to_try')}
-                  disabled={!title.trim() || saving || (blockDuplicates && duplicates.length > 0)}
-                  style={styles.flex}
-                />
-                <Button
-                  label={labels.done}
+                  label="Back to search"
                   kind="plain"
-                  onPress={() => save('done')}
-                  disabled={!title.trim() || saving || (blockDuplicates && duplicates.length > 0)}
+                  icon="arrow-back"
+                  onPress={() => {
+                    clearPick();
+                    setManual(false);
+                  }}
                 />
-              </View>
-              <Button
-                label="Back to search"
-                kind="plain"
-                icon="arrow-back"
-                onPress={() => {
-                  clearPick();
-                  setManual(false);
-                }}
-              />
+              )}
             </>
           )}
+          {/* Being invited needs nothing switched on, so there has to be a way in without a shared shelf showing. */}
+          {sharedShelves && !shelfId && title === '' ? (
+            <Button label="Have an invite to a shared shelf?" kind="plain" icon="key-outline" onPress={() => router.replace('/shelves/join')} />
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

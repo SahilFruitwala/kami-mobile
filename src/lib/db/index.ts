@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'kami.db';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 4;
 
 /** Ordered, append-only migrations. Never edit a shipped step — add a new one. */
 const MIGRATIONS: Record<number, string> = {
@@ -56,9 +56,43 @@ const MIGRATIONS: Record<number, string> = {
       value TEXT NOT NULL
     );
   `,
+  // Server-owned Tidy lifecycle, so the reader can offer "Retry clean-up" / "Restore original" offline-aware.
+  2: `
+    ALTER TABLE items ADD COLUMN tidy_state TEXT;
+    ALTER TABLE items ADD COLUMN has_original INTEGER NOT NULL DEFAULT 0;
+  `,
+  // Reading lists. `position` keeps the server's order (oldest first); the articles are a JSON array of ids in reading order.
+  3: `
+    CREATE TABLE collections (
+      id TEXT PRIMARY KEY NOT NULL,
+      position INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      is_up_next INTEGER NOT NULL DEFAULT 0,
+      article_ids_json TEXT NOT NULL DEFAULT '[]'
+    );
+  `,
+  // `tried`: the write was sent at least once, so the server may have it even if no answer came.
+  // Then another go for writes parked over a limit the app now keeps to (JavaScript counts an emoji as two characters,
+  // SQLite as one, hence half the limits), and for those that waited behind one.
+  4: `
+    ALTER TABLE outbox ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
+    UPDATE outbox SET tried = 1 WHERE kind = 'item.upsert';
+    UPDATE outbox SET failed = 0, attempts = 0, last_error = NULL WHERE failed = 1 AND (
+      kind = 'item.upsert'
+      OR last_error LIKE 'Waiting for %'
+      OR (kind IN ('folder.add', 'folder.rename') AND length(json_extract(payload_json, '$.name')) > 16)
+      OR (kind = 'item.patch' AND (
+        json_array_length(payload_json, '$.patch.tagOps') > 50
+        OR json_array_length(payload_json, '$.patch.highlightOps') > 50
+        OR EXISTS (SELECT 1 FROM json_each(outbox.payload_json, '$.patch.highlightOps') AS o WHERE length(json_extract(o.value, '$.highlight.text')) > 400)
+        OR EXISTS (SELECT 1 FROM json_each(outbox.payload_json, '$.patch.highlights') AS h WHERE length(json_extract(h.value, '$.text')) > 400)
+      ))
+    );
+  `,
 };
 
-async function migrate(db: SQLite.SQLiteDatabase) {
+/** Exported for tests. */
+export async function migrate(db: SQLite.SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   let version = row?.user_version ?? 0;
   if (version >= SCHEMA_VERSION) return;
@@ -73,6 +107,8 @@ async function migrate(db: SQLite.SQLiteDatabase) {
   }
 }
 
+export type Db = SQLite.SQLiteDatabase;
+
 let opening: Promise<SQLite.SQLiteDatabase> | null = null;
 
 /** The app database; opened and migrated once. */
@@ -84,11 +120,31 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
   return opening;
 }
 
+let lastTransaction: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run `task` in a transaction, after any other one has finished. The app shares one connection, where a
+ * second BEGIN fails and rolls the first one back; and a read-then-write must not see a half-done change.
+ * Never call it from inside a task.
+ */
+export function transaction<T>(task: (db: Db) => Promise<T>): Promise<T> {
+  const run = lastTransaction.then(async () => {
+    const db = await getDb();
+    let result: T | undefined;
+    await db.withTransactionAsync(async () => {
+      result = await task(db);
+    });
+    return result as T;
+  });
+  lastTransaction = run.catch(() => undefined);
+  return run;
+}
+
 /* ---------- change notifications ---------- */
 
 /** Tables a change notification can name; listeners only re-run for the tables they read. */
-export type DbTable = 'items' | 'folders' | 'progress' | 'outbox' | 'meta';
-export const ALL_TABLES: readonly DbTable[] = ['items', 'folders', 'progress', 'outbox', 'meta'];
+export type DbTable = 'items' | 'folders' | 'progress' | 'outbox' | 'meta' | 'collections';
+export const ALL_TABLES: readonly DbTable[] = ['items', 'folders', 'progress', 'outbox', 'meta', 'collections'];
 
 type Listener = { fn: () => void; tables: readonly DbTable[] };
 const listeners = new Set<Listener>();
@@ -122,9 +178,8 @@ export async function setMeta(key: string, value: string) {
 
 /** Wipe every user table (sign-out / account switch). */
 export async function clearAllData() {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
-    await db.execAsync('DELETE FROM items; DELETE FROM folders; DELETE FROM progress; DELETE FROM outbox; DELETE FROM meta;');
-  });
+  await transaction((db) =>
+    db.execAsync('DELETE FROM items; DELETE FROM folders; DELETE FROM progress; DELETE FROM outbox; DELETE FROM meta; DELETE FROM collections;'),
+  );
   notifyDbChange(ALL_TABLES);
 }

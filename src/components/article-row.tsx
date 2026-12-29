@@ -56,7 +56,7 @@ export function ArticleRow({
           </View>
         ) : null}
       </View>
-      {article.favorited ? <Ionicons name="heart" size={16} color={theme.accent} /> : null}
+      {article.favorited ? <Ionicons name="star" size={16} color={theme.accent} /> : null}
     </Pressable>
   );
 }
