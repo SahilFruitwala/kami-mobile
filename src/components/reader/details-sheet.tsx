@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ArticleCollections } from '@/components/collections/collection-picker';
 import { NextInUpNext } from '@/components/collections/next-in-up-next';
 import { ReadImageText } from '@/components/reader/read-image-text';
+import { KindleActions } from '@/components/reader/kindle-actions';
 import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
 import { useFolders } from '@/hooks/use-library';
 import type { LocalItem } from '@/lib/db/items';
@@ -82,6 +83,7 @@ function Details({ item, onClose, onDelete }: Omit<Props, 'visible'>) {
         }}
       />
       <Button label="Open original" kind="plain" icon="open-outline" onPress={() => WebBrowser.openBrowserAsync(item.url)} />
+      <KindleActions item={item} onClose={onClose} />
       <Button
         label="Delete article"
         kind="danger"
