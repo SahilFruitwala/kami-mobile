@@ -70,14 +70,14 @@ function HabitFields({ goals, editing, defaultGoalId, onClose }: HabitFormProps)
     <View style={styles.stack}>
       <Field autoCapitalize="sentences" placeholder="Habit (e.g. Read 20 pages)" value={name} onChangeText={setName} maxLength={120} />
       <ThemedText type="smallBold">Goal</ThemedText>
-      <ChipRow>
+      <ChipRow flush>
         <Chip label="Ongoing" selected={goalId === null} onPress={() => setGoalId(null)} />
         {goals.map((g) => (
           <Chip key={g.id} label={g.name} selected={goalId === g.id} onPress={() => setGoalId(g.id)} />
         ))}
       </ChipRow>
       <ThemedText type="smallBold">Tracked as</ThemedText>
-      <ChipRow>
+      <ChipRow flush>
         <Chip label="Done / not done" selected={kind === 'check'} onPress={() => setKind('check')} />
         <Chip label="An amount" selected={kind === 'count'} onPress={() => setKind('count')} />
       </ChipRow>
@@ -92,20 +92,20 @@ function HabitFields({ goals, editing, defaultGoalId, onClose }: HabitFormProps)
         </View>
       ) : null}
       <ThemedText type="smallBold">How often</ThemedText>
-      <ChipRow>
+      <ChipRow flush>
         <Chip label="Every day" selected={sched === 'daily'} onPress={() => setSched('daily')} />
         <Chip label="Certain days" selected={sched === 'days'} onPress={() => setSched('days')} />
         <Chip label="Times a week" selected={sched === 'per_week'} onPress={() => setSched('per_week')} />
       </ChipRow>
       {sched === 'days' ? (
-        <ChipRow>
+        <ChipRow flush>
           {DAY_NAMES.map((d, i) => (
             <Chip key={d} label={d} selected={days.includes(i)} onPress={() => setDays((cur) => (cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]))} />
           ))}
         </ChipRow>
       ) : null}
       {sched === 'per_week' ? (
-        <ChipRow>
+        <ChipRow flush>
           {[1, 2, 3, 4, 5, 6, 7].map((n) => (
             <Chip key={n} label={`${n}×`} selected={perWeek === n} onPress={() => setPerWeek(n)} />
           ))}

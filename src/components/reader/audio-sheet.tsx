@@ -112,7 +112,7 @@ function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClo
 
 function VoiceChoices({ value, onChange, current }: { value: NarrationVoiceId; onChange: (v: NarrationVoiceId) => void; current?: NarrationVoiceId }) {
   return (
-    <ChipRow>
+    <ChipRow flush>
       {NARRATION_VOICES.map((v) => (
         <Chip key={v.id} label={`${v.name} · ${v.accent}${current === v.id ? ' (current)' : ''}`} selected={value === v.id} onPress={() => onChange(v.id)} />
       ))}
@@ -153,7 +153,7 @@ function Player({ track, view, speed, onSpeed }: PlayerProps) {
         <Control name="play-forward-outline" label="Forward 30 seconds" disabled={!canSkip} onPress={() => player.skip(30)} />
       </View>
       {player.error ? <Notice icon="alert-circle-outline" text={player.error} /> : null}
-      <ChipRow>
+      <ChipRow flush>
         {SPEEDS.map((s) => (
           <Chip key={s} label={`${s}×`} selected={speed === s} onPress={() => onSpeed(s)} />
         ))}

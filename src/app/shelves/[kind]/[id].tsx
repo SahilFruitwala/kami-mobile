@@ -5,13 +5,12 @@ import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Cover } from '@/components/cover';
 import { RequireServer } from '@/components/require-server';
 import { BookEditSheet } from '@/components/shelves/book-edit';
 import { BookProgress } from '@/components/shelves/book-progress';
 import { EpisodeTracker } from '@/components/shelves/episode-tracker';
 import { PlaceEditSheet } from '@/components/shelves/place-edit';
-import { SharedCover } from '@/components/shelves/shared-cover';
+import { ShelfCover } from '@/components/shelves/shared-cover';
 import { SharedItemNote } from '@/components/shelves/shared-shelf-parts';
 import { FloatingLinkNotices, ShelfHabitLinks } from '@/components/shelves/shelf-habit-links';
 import { WatchWhere } from '@/components/shelves/watch-where';
@@ -136,7 +135,7 @@ function Detail({
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <View style={styles.column}>
           <View style={styles.coverWrap}>
-            {shelf ? <SharedCover item={item} width={140} dimmed={isDropped} /> : <Cover item={item} width={140} dimmed={isDropped} />}
+            <ShelfCover shared={!!shelf} item={item} width={140} dimmed={isDropped} />
             {isDone ? (
               <View style={[styles.hanko, { backgroundColor: theme.accent }]} accessibilityLabel={labels.done}>
                 <Ionicons name="checkmark" size={18} color={theme.onAccent} />

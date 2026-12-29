@@ -24,13 +24,13 @@ export function WatchFilterSheet({ visible, onClose, providers, loading, country
     <Sheet visible={visible} onClose={onClose} title="Where to watch">
       <View style={{ gap: Spacing.two }}>
         <ThemedText type="smallBold">Country</ThemedText>
-        <ChipRow>
+        <ChipRow flush>
           {countries.map((c) => (
             <Chip key={c.code} label={c.name} selected={c.code === country} onPress={() => onCountry(c.code)} />
           ))}
         </ChipRow>
         <ThemedText type="smallBold">Streaming on</ThemedText>
-        <ChipRow>
+        <ChipRow flush>
           <Chip label="Any service" selected={service === null} onPress={() => onService(null)} />
           {services.map(([name, n]) => (
             <Chip key={name} label={`${name} · ${n}`} selected={service === name} onPress={() => onService(service === name ? null : name)} />

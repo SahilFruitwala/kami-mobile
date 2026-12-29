@@ -37,7 +37,7 @@ export function CleanupReview({ item, onBack, children }: Props) {
       </ThemedText>
       {compared ? (
         <>
-          <ChipRow>
+          <ChipRow flush>
             <Chip label="What was removed" selected={!whole} onPress={() => setWhole(false)} />
             <Chip label="Original copy" selected={whole} onPress={() => setWhole(true)} />
           </ChipRow>

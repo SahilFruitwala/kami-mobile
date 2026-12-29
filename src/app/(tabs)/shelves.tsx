@@ -2,10 +2,9 @@ import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
-import { Cover } from '@/components/cover';
 import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
-import { SharedCover } from '@/components/shelves/shared-cover';
+import { ShelfCover } from '@/components/shelves/shared-cover';
 import { NewSharedShelfSheet, ShelfSwitcher } from '@/components/shelves/shared-shelf-parts';
 import { SortSheet, sortLabel } from '@/components/shelves/sort-sheet';
 import { WishSheet } from '@/components/shelves/wish-sheet';
@@ -124,6 +123,9 @@ function Shelves() {
   const total = shelfId ? shared?.itemCount : counts.data?.[tab];
   const narrowed = q !== '' || (status !== null && total !== 0);
 
+  /** Just the status filter hides everything, perhaps the one the shelf opened on. */
+  const onlyStatus = q === '' && service === null && status !== null && total !== 0;
+
   const showing = useShowing();
   const forget = useForgetShelf();
   /** Gone, or no longer shared with you. An old copy may still be in hand, so ask the errors first. */
@@ -237,8 +239,8 @@ function Shelves() {
           ) : (
             <Empty
               icon="albums-outline"
-              title={narrowed ? 'No matches' : 'Empty shelf'}
-              hint={narrowed ? 'Try a different search or filter.' : emptyShelfHint(tab)}
+              title={onlyStatus ? `Nothing under “${statusText(tab, status)}”` : narrowed ? 'No matches' : 'Empty shelf'}
+              hint={onlyStatus ? 'Tap All to see everything on this shelf.' : narrowed ? 'Try a different search or filter.' : emptyShelfHint(tab)}
             />
           )
         }
@@ -291,7 +293,6 @@ type RowProps = {
 
 const Row = memo(function Row({ tab, shared, item, busy, onOpen, onSetDone, onRemove }: RowProps) {
   const theme = useTheme();
-  const Art = shared ? SharedCover : Cover;
   const done = item.status === 'done';
   const sub = item.subtitle ?? (item.year ? String(item.year) : null);
 
@@ -316,7 +317,7 @@ const Row = memo(function Row({ tab, shared, item, busy, onOpen, onSetDone, onRe
         onPress={() => onOpen(item)}
         onLongPress={() => onRemove(item)}
         style={({ pressed }) => [styles.main, { opacity: pressed ? 0.6 : 1 }]}>
-        <Art item={item} width={44} dimmed={item.status === 'abandoned'} />
+        <ShelfCover shared={shared} item={item} width={44} dimmed={item.status === 'abandoned'} />
         <View style={styles.text}>
           <ThemedText type="serif" numberOfLines={2}>
             {item.title}

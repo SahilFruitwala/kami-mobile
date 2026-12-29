@@ -56,7 +56,7 @@ export function WatchWhere({ tmdbId, kind }: { tmdbId: string; kind: 'movie' | '
         </ThemedText>
       </Pressable>
       {picking ? (
-        <ChipRow>
+        <ChipRow flush>
           {data.map((c) => (
             <Chip
               key={c.code}

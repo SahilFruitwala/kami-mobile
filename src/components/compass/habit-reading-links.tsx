@@ -74,7 +74,7 @@ export function HabitReadingLinks({ habitId }: { habitId: string }) {
               <ThemedText type="caption" themeColor="textSecondary">
                 {g.label}
               </ThemedText>
-              <ChipRow>
+              <ChipRow flush>
                 {g.items.map((x) => (
                   <Chip key={x.id} label={x.title} onPress={() => add(g.type, x.id)} />
                 ))}
@@ -124,7 +124,7 @@ function LinkRow({ link, onMode, onRemove }: { link: ReadingLink; onMode: (m: Li
         {folder ? 'Folder: ' : ''}
         {link.sourceTitle ?? KINDS[link.sourceType]}
       </ThemedText>
-      <ChipRow>
+      <ChipRow flush>
         {MODES.filter(([m]) => !folder || m !== 'ask').map(([m, label]) => (
           <Chip key={m} label={label} selected={link.mode === m} onPress={() => onMode(m)} />
         ))}

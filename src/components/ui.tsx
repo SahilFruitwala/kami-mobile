@@ -99,7 +99,7 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
   );
 }
 
-/** `flush` drops the page margin, inside a sheet that has its own. */
+/** `flush` drops the page margin, inside a sheet or page that has its own. */
 export function ChipRow({ children, flush }: { children: ReactNode; flush?: boolean }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRowScroll} contentContainerStyle={[styles.chipRow, flush && styles.chipRowFlush]}>

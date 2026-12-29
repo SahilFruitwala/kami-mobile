@@ -23,6 +23,7 @@ import {
 } from '@/lib/library-actions';
 import { mergeDuplicates } from '@/lib/library-merge';
 import { resetLocalData, syncLibrary } from '@/lib/sync/bootstrap';
+import { downloadMissingText } from '@/lib/sync/offline-text';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 jest.mock('expo-sqlite', () => jest.requireActual('@/lib/testing/fake-sqlite'));
@@ -595,5 +596,67 @@ describe('10. two accounts, one after the other', () => {
     await resetLocalData();
     await syncLibrary('u');
     expect(api.page).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('11. article text for offline reading', () => {
+  /** Signed in, with the articles listed but no text here yet, as the server sends them. */
+  async function listed(...items: LibraryItem[]) {
+    for (const i of items) server.set(i.id, i);
+    api.page.mockResolvedValue(page({ library: items.map((i) => ({ ...i, contentHtml: '' })) }));
+    await syncLibrary('u');
+  }
+  const text = async (id: string) => (await getItem(id))?.contentHtml;
+  const many = (n: number) => Array.from({ length: n }, (_, i) => item(`t${n}-${i}`));
+
+  it('downloads the text of every article after a sync', async () => {
+    const all = many(9);
+    await listed(...all);
+    await downloadMissingText('u');
+    for (const i of all) expect(await text(i.id)).toBe(i.contentHtml);
+    await downloadMissingText('u');
+    expect(api.items.get).toHaveBeenCalledTimes(9);
+  });
+
+  it('leaves tags and notes made here alone, and does not ask for bare links', async () => {
+    await listed(item('mine'), item('bare', { wordCount: 0, contentHtml: '' }));
+    await addTag('mine', 'here');
+    await downloadMissingText('u');
+    expect(await getItem('mine')).toMatchObject({ contentHtml: '<p>mine</p>', tags: ['here'] });
+    expect(api.items.get).not.toHaveBeenCalledWith('bare');
+  });
+
+  it('stops when offline and goes on after the next sync', async () => {
+    const all = many(8);
+    await listed(...all);
+    api.items.get.mockRejectedValue(new NetworkError());
+    await downloadMissingText('u');
+    expect(api.items.get).toHaveBeenCalledTimes(4);
+    api.items.get.mockImplementation(async (id) => server.get(id) ?? null);
+    await downloadMissingText('u');
+    for (const i of all) expect(await text(i.id)).toBe(i.contentHtml);
+  });
+
+  it('is not held up by one article the server fails on', async () => {
+    const all = many(6);
+    await listed(...all);
+    api.items.get.mockImplementation(async (id) => {
+      if (id === all[0].id) throw new ApiError(500, 'Boom');
+      return server.get(id) ?? null;
+    });
+    await downloadMissingText('u');
+    expect(await text(all[0].id)).toBe('');
+    for (const i of all.slice(1)) expect(await text(i.id)).toBe(i.contentHtml);
+  });
+
+  it('stops when the reader signs out', async () => {
+    await listed(...many(7));
+    api.items.get.mockImplementationOnce(async (id) => {
+      await resetLocalData();
+      return server.get(id) ?? null;
+    });
+    await downloadMissingText('u');
+    expect(api.items.get).toHaveBeenCalledTimes(4);
+    expect(await listItems({ view: 'inbox' })).toEqual([]);
   });
 });

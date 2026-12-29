@@ -119,7 +119,7 @@ function Gist({ item, reviewing, onReview }: GistProps) {
         </>
       )}
 
-      <ChipRow>
+      <ChipRow flush>
         <Chip
           label={autoTag.isPending ? 'Tagging…' : 'Auto-tag'}
           onPress={() => {

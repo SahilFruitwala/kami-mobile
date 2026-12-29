@@ -304,6 +304,28 @@ export async function saveText(id: string, t: ArticleText): Promise<boolean> {
   return changes > 0;
 }
 
+/** Synced articles whose text isn't on this device yet, newest first. Bare links (no words) have none to fetch. */
+export async function idsMissingText(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string }>("SELECT id FROM items WHERE content_html = '' AND pending = 0 AND word_count > 0 ORDER BY saved_at DESC");
+  return rows.map((r) => r.id);
+}
+
+/** Store the text of articles that still have none here, with a single change notification. Text that arrived meanwhile stays. */
+export async function fillMissingText(copies: readonly LibraryItem[]) {
+  if (!copies.length) return;
+  await transaction(async (db) => {
+    for (const c of copies) {
+      await db.runAsync(
+        `UPDATE items SET content_html = ?, word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ?
+          WHERE id = ? AND content_html = '' AND pending = 0`,
+        c.contentHtml, c.wordCount, c.readingMinutes, c.tidyState ?? null, c.hasOriginal ? 1 : 0, c.id,
+      );
+    }
+  });
+  notifyDbChange(['items']);
+}
+
 export const patchItemLocal = (id: string, patch: LocalPatch) => patchItemsLocal([{ id, patch }]);
 
 export async function deleteItemsLocal(ids: string[]) {

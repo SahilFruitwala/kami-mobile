@@ -1,7 +1,6 @@
 import * as WebBrowser from 'expo-web-browser';
 import { View, StyleSheet } from 'react-native';
 
-import { Cover } from '@/components/cover';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -10,7 +9,7 @@ import { useShelfDetail } from '@/hooks/use-shelves';
 import { describeError } from '@/lib/api/errors';
 import { httpUrl, statusText } from '@/lib/shelves';
 
-import { SharedCover } from './shared-cover';
+import { ShelfCover } from './shared-cover';
 import { SharedItemNote } from './shared-shelf-parts';
 
 /** `sharedShelf`: the name of the shared shelf the wish is on, if it is on one. */
@@ -47,14 +46,13 @@ function Wish({ id, sharedShelf, onClose }: Props & { id: string }) {
   }
 
   const { item, shelf } = detail;
-  const Art = shelf ? SharedCover : Cover;
   const done = item.status === 'done';
   const link = httpUrl(item.link);
   const busy = actions.isBusy(item.id);
   return (
     <>
       <View style={styles.head}>
-        <Art item={item} width={72} />
+        <ShelfCover shared={!!shelf} item={item} width={72} />
         <View style={styles.text}>
           <ThemedText type="heading">{item.title}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">

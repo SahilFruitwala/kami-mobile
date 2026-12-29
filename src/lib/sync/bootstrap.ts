@@ -4,6 +4,7 @@ import { clearAllData, getDb, getMeta, setMeta } from '@/lib/db';
 import { countItems, deleteItemsLocal, takeServerFolders, takeServerItems } from '@/lib/db/items';
 import { answeredSince, answersSoFar, collectionWritesSettled, itemIdsWithPendingWrites, takeServerCollections } from '@/lib/db/outbox';
 import { clearImageCache } from '@/lib/reader-images';
+import { downloadMissingText } from '@/lib/sync/offline-text';
 import { flushOutbox } from '@/lib/sync/outbox-runner';
 
 /**
@@ -89,10 +90,14 @@ export async function lastSyncAt(): Promise<number | null> {
   return v ? Number(v) : null;
 }
 
+/** In the background: a large library takes a while, and the list is usable without it. */
+const fetchText = (userId: string) => void downloadMissingText(userId).catch(() => undefined);
+
 /** Send local edits first so the pull can't clobber them, pull, then send anything the pull unblocked. */
 export async function syncNow(userId: string) {
   await flushOutbox();
   await syncLibrary(userId);
+  fetchText(userId);
   await flushOutbox();
 }
 
@@ -100,6 +105,7 @@ export async function syncNow(userId: string) {
 export async function redownloadLibrary(userId: string) {
   await resetLocalData();
   await syncLibrary(userId);
+  fetchText(userId);
 }
 
 /** Delete the whole library on the server, then locally. Unsent local writes are discarded with it. */

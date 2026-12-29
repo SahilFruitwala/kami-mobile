@@ -45,4 +45,10 @@ export function SharedCover({ item, width, dimmed }: Props) {
   );
 }
 
+/** A shelf cover. iOS refuses pictures on plain http addresses, so those go through KAMI's proxy too. */
+export function ShelfCover({ shared, ...props }: Props & { shared: boolean }) {
+  const proxied = shared || (!!API_URL && /^http:/i.test(props.item.imageUrl ?? ''));
+  return proxied ? <SharedCover {...props} /> : <Cover {...props} />;
+}
+
 const styles = StyleSheet.create({ image: { borderRadius: 4 }, dimmed: { opacity: 0.6 } });
