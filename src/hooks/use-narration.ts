@@ -5,14 +5,10 @@ import { Alert } from 'react-native';
 import { showToast } from '@/components/toast';
 import { describeError } from '@/lib/api/errors';
 import { ACTIVE_NARRATION, narrationApi, type Refusal } from '@/lib/api/narration';
+import { narrationKeys } from '@/lib/narration/keys';
+import { dropReplaced, forgetArticle } from '@/lib/narration/player';
 import type { NarrationVoiceId } from '@/lib/narration/voices';
 import { serverReady } from '@/lib/server-ready';
-
-export const narrationKeys = {
-  all: ['narration'] as const,
-  article: (id: string) => [...narrationKeys.all, 'article', id] as const,
-  allowance: () => [...narrationKeys.all, 'allowance'] as const,
-};
 
 /** The caller's own narration allowance (never the Deepgram balance). */
 export function useAllowance(enabled = true) {
@@ -37,8 +33,10 @@ export function useNarration(articleId: string, enabled: boolean) {
     mutationFn: (voice?: NarrationVoiceId) => narrationApi.start(articleId, voice),
     onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: narrationKeys.allowance() });
-      if (result.ok) client.setQueryData(key, result.narration);
-      else setRefusal(result.refusal);
+      if (result.ok) {
+        client.setQueryData(key, result.narration);
+        dropReplaced(articleId, result.narration);
+      } else setRefusal(result.refusal);
     },
     onError: (err) => Alert.alert('Could not create audio', describeError(err)),
   });
@@ -46,6 +44,7 @@ export function useNarration(articleId: string, enabled: boolean) {
   const remove = useMutation({
     mutationFn: () => narrationApi.remove(articleId),
     onSuccess: () => {
+      forgetArticle(articleId);
       client.setQueryData(key, null);
       void client.invalidateQueries({ queryKey: narrationKeys.allowance() });
       showToast('Audio deleted');

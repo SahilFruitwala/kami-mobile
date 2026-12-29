@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+import { MINI_PLAYER_HEIGHT, useMiniPlayerPlace } from './player/use-mini-player';
 import { ThemedText } from './themed-text';
 
 type Toast = { id: number; message: string; action?: { label: string; onPress: () => void } };
@@ -33,6 +34,8 @@ export function Toaster() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const toast = useToasts((s) => s.toast);
+  // The usual gap clears the tab bar, or a mini player at the bottom, but not one on top of the other.
+  const miniPlayer = useMiniPlayerPlace() === 'tabs' ? MINI_PLAYER_HEIGHT : 0;
 
   useEffect(() => {
     if (!toast) return;
@@ -43,7 +46,7 @@ export function Toaster() {
   }, [toast]);
 
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.root, { paddingBottom: insets.bottom + 64 }]}>
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.root, { paddingBottom: insets.bottom + 64 + miniPlayer }]}>
       {toast ? (
         <Animated.View
           key={toast.id}

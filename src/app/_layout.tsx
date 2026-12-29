@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { NarrationHost } from '@/components/player/narration-host';
 import { Toaster } from '@/components/toast';
 import { Colors } from '@/constants/theme';
 import { AuthProvider, authEnabled } from '@/lib/auth/provider';
@@ -46,7 +47,9 @@ export default function RootLayout() {
         <AuthProvider>
           <QueryClientProvider client={queryClient}>
             <AuthEffects />
-            <RootNavigator />
+            <NarrationHost>
+              <RootNavigator />
+            </NarrationHost>
             <Toaster />
           </QueryClientProvider>
         </AuthProvider>

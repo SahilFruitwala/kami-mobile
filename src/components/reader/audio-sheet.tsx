@@ -5,10 +5,11 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Notice, ProgressBar, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAllowance, type NarrationHandle } from '@/hooks/use-narration';
-import type { useNarrationPlayer } from '@/hooks/use-narration-player';
+import { useNarrationPlayer } from '@/hooks/use-narration-player';
 import { useTheme } from '@/hooks/use-theme';
-import { ACTIVE_NARRATION } from '@/lib/api/narration';
+import { ACTIVE_NARRATION, type NarrationView } from '@/lib/api/narration';
 import { SPEEDS, clock, progressLabel, refusalCopy, words } from '@/lib/narration/format';
+import type { NarrationTrack } from '@/lib/narration/player';
 import { NARRATION_VOICES, voiceName, type NarrationVoiceId } from '@/lib/narration/voices';
 import { usePrefs } from '@/lib/prefs';
 
@@ -16,7 +17,7 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   narration: NarrationHandle;
-  player: ReturnType<typeof useNarrationPlayer>;
+  track: NarrationTrack;
   /** Read with the phone's own voice instead (works offline, costs nothing). */
   deviceVoice: { speaking: boolean; toggle: () => void };
 };
@@ -25,15 +26,15 @@ type Props = {
  * Listen to the article. With narration set up on the server: create audio in a chosen voice, follow
  * its progress, then play it (speed, skip, lock screen). Always offers the phone's own voice.
  */
-export function AudioSheet({ visible, onClose, narration, player, deviceVoice }: Props) {
+export function AudioSheet({ visible, onClose, narration, track, deviceVoice }: Props) {
   return (
     <Sheet visible={visible} onClose={onClose} title="Listen">
-      {visible ? <Audio narration={narration} player={player} deviceVoice={deviceVoice} /> : null}
+      {visible ? <Audio narration={narration} track={track} deviceVoice={deviceVoice} /> : null}
     </Sheet>
   );
 }
 
-function Audio({ narration, player, deviceVoice }: Omit<Props, 'visible' | 'onClose'>) {
+function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClose'>) {
   const prefs = usePrefs((s) => s.prefs);
   const setPrefs = usePrefs((s) => s.setPrefs);
   const { view, loading, start, remove, refusal, clearRefusal } = narration;
@@ -90,7 +91,7 @@ function Audio({ narration, player, deviceVoice }: Omit<Props, 'visible' | 'onCl
       ) : (
         <>
           {view.stale ? <Notice icon="refresh-outline" text="The text changed since this audio was made." /> : null}
-          <Player player={player} speed={prefs.narrationSpeed} onSpeed={(n) => setPrefs({ narrationSpeed: n })} />
+          <Player track={track} view={view} speed={prefs.narrationSpeed} onSpeed={(n) => setPrefs({ narrationSpeed: n })} />
           {view.stale ? <Button label="Re-create audio" kind="plain" icon="refresh-outline" disabled={start.isPending} onPress={() => start.mutate(undefined)} /> : null}
           <ThemedText type="smallBold">Voice</ThemedText>
           <VoiceChoices value={voice} onChange={(v) => setPrefs({ narrationVoice: v })} current={view.voice} />
@@ -119,9 +120,14 @@ function VoiceChoices({ value, onChange, current }: { value: NarrationVoiceId; o
   );
 }
 
-function Player({ player, speed, onSpeed }: { player: ReturnType<typeof useNarrationPlayer>; speed: number; onSpeed: (n: number) => void }) {
+type PlayerProps = { track: NarrationTrack; view: NarrationView; speed: number; onSpeed: (n: number) => void };
+
+function Player({ track, view, speed, onSpeed }: PlayerProps) {
   const theme = useTheme();
-  const { playing, loading, time, duration } = player;
+  const player = useNarrationPlayer(track, view);
+  const { mine, playing, loading, time, duration } = player;
+  const waiting = loading && !playing;
+  const canSkip = mine && !loading;
   const fraction = duration > 0 ? Math.min(1, time / duration) : 0;
   return (
     <View style={styles.stack}>
@@ -135,16 +141,16 @@ function Player({ player, speed, onSpeed }: { player: ReturnType<typeof useNarra
         </ThemedText>
       </View>
       <View style={styles.controls}>
-        <Control name="play-back-outline" label="Back 15 seconds" onPress={() => player.skip(-15)} />
+        <Control name="play-back-outline" label="Back 15 seconds" disabled={!canSkip} onPress={() => player.skip(-15)} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={playing ? 'Pause' : 'Play'}
-          disabled={loading}
-          onPress={() => (playing ? player.pause() : void player.play())}
-          style={[styles.play, { backgroundColor: theme.accent, opacity: loading ? 0.5 : 1 }]}>
-          <Ionicons name={loading ? 'hourglass-outline' : playing ? 'pause' : 'play'} size={28} color={theme.onAccent} />
+          disabled={waiting}
+          onPress={playing ? player.pause : player.play}
+          style={[styles.play, { backgroundColor: theme.accent, opacity: waiting ? 0.5 : 1 }]}>
+          <Ionicons name={waiting ? 'hourglass-outline' : playing ? 'pause' : 'play'} size={28} color={theme.onAccent} />
         </Pressable>
-        <Control name="play-forward-outline" label="Forward 30 seconds" onPress={() => player.skip(30)} />
+        <Control name="play-forward-outline" label="Forward 30 seconds" disabled={!canSkip} onPress={() => player.skip(30)} />
       </View>
       {player.error ? <Notice icon="alert-circle-outline" text={player.error} /> : null}
       <ChipRow>
@@ -156,10 +162,10 @@ function Player({ player, speed, onSpeed }: { player: ReturnType<typeof useNarra
   );
 }
 
-function Control({ name, label, onPress }: { name: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+function Control({ name, label, disabled, onPress }: { name: keyof typeof Ionicons.glyphMap; label: string; disabled: boolean; onPress: () => void }) {
   const theme = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={8} onPress={onPress} style={styles.control}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={8} disabled={disabled} onPress={onPress} style={[styles.control, disabled && { opacity: 0.4 }]}>
       <Ionicons name={name} size={28} color={theme.text} />
     </Pressable>
   );
