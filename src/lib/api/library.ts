@@ -1,4 +1,4 @@
-import { http, orNull, seg } from './client';
+import { http, IMPORT_TIMEOUT_MS, orNull, seg } from './client';
 import {
   LIBRARY_BOOT_LIMIT,
   type BulkSaveLinksResult,
@@ -41,7 +41,7 @@ export const libraryApi = {
 
   /** Add links as stubs (up to 2000 a request). Saved URLs are skipped untouched; `dryRun` counts without writing. */
   importLinks: (links: ImportLink[], opts: { dryRun?: boolean } = {}) =>
-    http.post<ImportLinksResult>('/api/library/import-links', { links, dryRun: opts.dryRun }),
+    http.post<ImportLinksResult>('/api/library/import-links', { links, dryRun: opts.dryRun }, undefined, IMPORT_TIMEOUT_MS),
 
   items: {
     get: (id: string) => orNull(http.get<LibraryItem>(`/api/library/items/${seg(id)}`)),

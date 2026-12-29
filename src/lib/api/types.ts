@@ -135,6 +135,17 @@ export type ImportLinksResult = {
 
 /* ---------- Shelves ---------- */
 
+export type ImportMoviesResult = {
+  /** Films added (with `dryRun`: films that would be). */
+  imported: number;
+  /** Already on the shelf, or repeated within the request. Left untouched. */
+  skipped: number;
+  /** Films TMDB couldn't place; not imported. */
+  unmatched: number;
+  /** Up to 25 of the unmatched titles, for display. */
+  unmatchedTitles: string[];
+};
+
 export type ShelfTab = 'movie' | 'tv' | 'book' | 'wishlist' | 'place' | 'restaurant';
 export type ShelfType = ShelfTab;
 /** Server enum. Note: the old mock used planned/active. */
