@@ -19,7 +19,7 @@ export const compassKeys = {
 };
 const KEY = compassKeys.all;
 
-const deviceZone = () => {
+export const deviceZone = () => {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   } catch {
@@ -130,6 +130,21 @@ export function useSaveReview() {
     onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
     onError: (err) => showToast(describeError(err, "Couldn't save your review.")),
   });
+}
+
+/**
+ * The week whose review is open, for a link into Compass. Offered from Friday to Tuesday, and only
+ * once there is a goal or a habit. Null too while Compass loads, or if it can't.
+ */
+export function useOpenReviewWeek(): IsoDay | null {
+  const { data } = useQuery({
+    queryKey: KEY,
+    queryFn: compassApi.get,
+    enabled: serverReady,
+    staleTime: 30_000,
+    select: (snap) => (snap.goals.length || snap.habits.length ? snap.rhythm.reviewWeek : null),
+  });
+  return data ?? null;
 }
 
 /**
