@@ -16,6 +16,7 @@ describe('ai api', () => {
     await aiApi.summary('a/b');
     await aiApi.summarize('x');
     await aiApi.tidy('x');
+    await aiApi.original('x');
     await aiApi.restoreOriginal('x');
     await aiApi.autoTag('x');
     const calls = mockFetch.mock.calls.map(([url, init]) => `${init.method} ${url.replace('https://kami.test', '')}`);
@@ -23,6 +24,7 @@ describe('ai api', () => {
       'GET /api/ai/articles/a%2Fb/summary',
       'POST /api/ai/articles/x/summary',
       'POST /api/ai/articles/x/tidy',
+      'GET /api/ai/articles/x/original',
       'POST /api/ai/articles/x/restore-original',
       'POST /api/ai/articles/x/autotag',
     ]);

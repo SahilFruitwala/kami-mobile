@@ -47,6 +47,8 @@ export const aiApi = {
   summarize: (id: string) => http.post<ArticleSummary>(`/api/ai/articles/${seg(id)}/summary`),
   /** Strip sponsor blocks, prompts and footers from the saved copy and save it. */
   tidy: (id: string) => http.post<TidyResult>(`/api/ai/articles/${seg(id)}/tidy`),
+  /** The copy as saved before the clean-up; 404 when there is none. */
+  original: (id: string) => http.get<{ originalHtml: string }>(`/api/ai/articles/${seg(id)}/original`),
   /** Put back the copy as it was before the clean-up. */
   restoreOriginal: (id: string) => http.post<LibraryItem>(`/api/ai/articles/${seg(id)}/restore-original`),
   /** Tag with up to three fixed categories; returns the article's full tag list. */
