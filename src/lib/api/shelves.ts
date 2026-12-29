@@ -23,6 +23,9 @@ export type BookEdit = {
 
 export type BookProgress = { mode: 'pages'; currentPage: number; pageCount: number } | { mode: 'percent'; percent: number };
 
+/** What a write did for linked habits; older servers answer with nothing. */
+type LinksResult = { links?: LinkOutcome } | undefined;
+
 const shelf = (type: ShelfType) => `/api/shelves/${seg(type)}`;
 const item = (type: ShelfType, id: string) => `${shelf(type)}/${seg(id)}`;
 const book = (id: string) => `/api/shelves/book/${seg(id)}`;
@@ -58,9 +61,9 @@ export const shelvesApi = {
     seasons: (id: string) => http.get<ShowSeasons>(`${show(id)}/seasons`),
     episodes: (id: string, season: number) => http.get<EpisodeRow[]>(`${show(id)}/seasons/${seg(season)}`),
     toggleEpisode: (id: string, season: number, number: number) =>
-      http.post<{ watched: boolean }>(`${show(id)}/episodes/toggle`, { season, number }),
+      http.post<{ watched: boolean; links?: LinkOutcome }>(`${show(id)}/episodes/toggle`, { season, number }),
     setSeasonWatched: (id: string, season: number, numbers: number[], watched: boolean) =>
-      http.put<void>(`${show(id)}/seasons/${seg(season)}`, { numbers, watched }),
-    setWatched: (id: string, watched: boolean) => http.put<void>(`${show(id)}/watched`, { watched }),
+      http.put<LinksResult>(`${show(id)}/seasons/${seg(season)}`, { numbers, watched }),
+    setWatched: (id: string, watched: boolean) => http.put<LinksResult>(`${show(id)}/watched`, { watched }),
   },
 };

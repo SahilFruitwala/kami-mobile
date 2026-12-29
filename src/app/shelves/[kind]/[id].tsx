@@ -8,9 +8,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Cover } from '@/components/cover';
 import { RequireServer } from '@/components/require-server';
 import { BookEditSheet } from '@/components/shelves/book-edit';
-import { BookLinks } from '@/components/shelves/book-links';
 import { BookProgress } from '@/components/shelves/book-progress';
 import { EpisodeTracker } from '@/components/shelves/episode-tracker';
+import { FloatingLinkNotices, ShelfHabitLinks } from '@/components/shelves/shelf-habit-links';
 import { WatchWhere } from '@/components/shelves/watch-where';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty } from '@/components/ui';
@@ -54,6 +54,7 @@ export default function ShelfDetailScreen() {
           <Empty icon="albums-outline" title="Not on your shelf" hint="The link is wrong." />
         )}
       </RequireServer>
+      {tab === 'tv' ? <FloatingLinkNotices id={id} /> : null}
     </SafeAreaView>
   );
 }
@@ -201,7 +202,6 @@ function Detail({
         {detail.type === 'book' ? (
           <>
             <BookProgress key={`${detail.item.id}:${detail.item.progressPercent}:${detail.item.currentPage}:${detail.item.pageCount}`} book={detail.item} />
-            <BookLinks bookId={detail.item.id} />
           </>
         ) : null}
 
@@ -220,6 +220,9 @@ function Detail({
             <EpisodeTracker id={detail.item.id} />
           </View>
         ) : null}
+
+        {/* Someone else's tick must never move your habits, so things on a shared shelf can't be linked. */}
+        {'shelf' in detail && detail.shelf ? null : <ShelfHabitLinks type={detail.type} id={detail.item.id} />}
 
         {added || (finished && isDone) ? (
           <View style={[styles.dates, { borderTopColor: theme.border }]}>

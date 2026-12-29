@@ -1,7 +1,7 @@
 import type { BookCsvSource, GoodreadsBook } from '@/lib/goodreads';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
-import { announceLinks } from '@/hooks/use-reading-links';
+import { announceLinks, linkKeys } from '@/hooks/use-reading-links';
 import { lookupApi } from '@/lib/api/lookup';
 import { shelvesApi, type BookEdit, type BookProgress, type NewShelfItem } from '@/lib/api/shelves';
 import type { ItemStatus, ShelfCard, ShelfTab } from '@/lib/api/types';
@@ -116,8 +116,9 @@ export function useMarkSeason(id: string) {
         queryFn: () => shelvesApi.tv.episodes(id, season),
         staleTime: EPISODES_STALE,
       });
-      await shelvesApi.tv.setSeasonWatched(id, season, episodes.map((e) => e.number), watched);
+      return shelvesApi.tv.setSeasonWatched(id, season, episodes.map((e) => e.number), watched);
     },
+    onSuccess: (res) => announceLinks(qc, id, res?.links),
     onSettled: () => invalidateShelves(qc),
   });
 }
@@ -140,13 +141,26 @@ export function useShelfMutations() {
     setStatus: useMutation({
       mutationFn: (v: { tab: ShelfTab; id: string; status: ItemStatus }) => shelvesApi.setStatus(v.tab, v.id, v.status),
       onSuccess: (res, v) => {
-        // Finishing a book can complete a linked milestone.
-        if (v.tab === 'book') announceLinks(qc, v.id, res.links);
+        // Finishing something can complete a linked milestone, and a movie can tick a habit.
+        if (v.tab !== 'wishlist') announceLinks(qc, v.id, res.links);
         return refresh();
       },
     }),
-    remove: useMutation({ mutationFn: (v: { tab: ShelfTab; id: string }) => shelvesApi.remove(v.tab, v.id), onSuccess: refresh }),
-    showWatched: useMutation({ mutationFn: (v: { id: string; watched: boolean }) => shelvesApi.tv.setWatched(v.id, v.watched), onSuccess: refresh }),
+    remove: useMutation({
+      mutationFn: (v: { tab: ShelfTab; id: string }) => shelvesApi.remove(v.tab, v.id),
+      onSuccess: () => {
+        // Its links went with it, so habits stop listing it.
+        void qc.invalidateQueries({ queryKey: linkKeys.all });
+        return refresh();
+      },
+    }),
+    showWatched: useMutation({
+      mutationFn: (v: { id: string; watched: boolean }) => shelvesApi.tv.setWatched(v.id, v.watched),
+      onSuccess: (res, v) => {
+        announceLinks(qc, v.id, res?.links);
+        return refresh();
+      },
+    }),
     toggleEpisode: useMutation({
       mutationFn: (v: { id: string; season: number; number: number }) => shelvesApi.tv.toggleEpisode(v.id, v.season, v.number),
       // Tick instantly; the refetch reconciles counts.
@@ -154,11 +168,13 @@ export function useShelfMutations() {
         qc.setQueryData(shelfKeys.episodes(v.id, v.season), (old: Awaited<ReturnType<typeof shelvesApi.tv.episodes>> | undefined) =>
           old?.map((e) => (e.number === v.number ? { ...e, watched: !e.watched } : e)),
         ),
+      onSuccess: (res, v) => announceLinks(qc, v.id, res.links),
       onSettled: refresh,
     }),
     seasonWatched: useMutation({
       mutationFn: (v: { id: string; season: number; numbers: number[]; watched: boolean }) =>
         shelvesApi.tv.setSeasonWatched(v.id, v.season, v.numbers, v.watched),
+      onSuccess: (res, v) => announceLinks(qc, v.id, res?.links),
       onSettled: refresh,
     }),
     bookEdit: useMutation({ mutationFn: ({ id, ...fields }: BookEdit & { id: string }) => shelvesApi.books.update(id, fields), onSuccess: refresh }),

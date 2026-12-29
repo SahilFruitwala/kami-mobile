@@ -1,4 +1,4 @@
-/* Ported verbatim from the web app (../kami, e4e36c2): keep in sync; do not fork the maths. */
+/* Ported verbatim from the web app (../kami, ad6a2c8): keep in sync; do not fork the maths. */
 /**
  * Compass rules, derived from raw rows: what is due, weekly targets,
  * consistency, goal progress and pace, and streaks with passes. Pure and

@@ -4,22 +4,21 @@ import { Alert } from 'react-native';
 
 import { compassKeys } from '@/hooks/use-compass';
 import { describeError } from '@/lib/api/errors';
-import { readingLinksApi, type LinkEvent, type LinkInput, type LinkMode, type LinkOutcome } from '@/lib/api/reading-links';
-import { describeNotice, type LinkNotice } from '@/lib/reading-links';
+import { readingLinksApi, type LinkEvent, type LinkInput, type LinkMode, type LinkOutcome, type LinkSourceType } from '@/lib/api/reading-links';
+import { contributionFor, eventKey, type LinkNotice } from '@/lib/reading-links';
 import { storage } from '@/lib/storage';
 
 export const linkKeys = {
   all: ['reading-links'] as const,
   habit: (id: string) => [...linkKeys.all, 'habit', id] as const,
-  book: (id: string) => [...linkKeys.all, 'book', id] as const,
+  source: (type: LinkSourceType, id: string) => [...linkKeys.all, type, id] as const,
   suggestions: (id: string) => [...linkKeys.all, 'suggestions', id] as const,
   notices: (id: string) => ['reading-link-notices', id] as const,
 };
 
-/** The habits and milestones a book is linked to. */
-export { describeNotice, type LinkNotice };
-
-export const useBookLinks = (bookId: string) => useQuery({ queryKey: linkKeys.book(bookId), queryFn: () => readingLinksApi.forBook(bookId) });
+/** The habits and milestones a book, series or movie is linked to. */
+export const useSourceLinks = (type: LinkSourceType, id: string) =>
+  useQuery({ queryKey: linkKeys.source(type, id), queryFn: () => readingLinksApi.forSource(type, id) });
 
 const DISMISSED_KEY = 'kami:link-suggestions-dismissed';
 const readDismissed = (): string[] => {
@@ -32,8 +31,8 @@ const readDismissed = (): string[] => {
 };
 
 /** Habits a finished book fed, offered for this book. "Not now" is remembered on this device. */
-export function useLinkSuggestions(bookId: string) {
-  const query = useQuery({ queryKey: linkKeys.suggestions(bookId), queryFn: () => readingLinksApi.suggestions(bookId) });
+export function useLinkSuggestions(bookId: string, enabled: boolean) {
+  const query = useQuery({ enabled, queryKey: linkKeys.suggestions(bookId), queryFn: () => readingLinksApi.suggestions(bookId) });
   const [dismissed, setDismissed] = useState<string[]>(readDismissed);
   const key = (habitId: string) => `${bookId}:${habitId}`;
   return {
@@ -46,11 +45,11 @@ export function useLinkSuggestions(bookId: string) {
   };
 }
 
-// A link shows from both sides (the book and the habit), so any change refreshes both.
+// A link shows from both sides (the shelf page and the habit), so any change refreshes both.
 const refreshLinks = (qc: QueryClient) => qc.invalidateQueries({ queryKey: linkKeys.all });
 const fail = (title: string) => (err: unknown) => Alert.alert(title, describeError(err));
 
-/** Books and folders that can tick a habit. */
+/** Books, series, movies and folders that can tick a habit. */
 export const useHabitLinks = (habitId: string) => useQuery({ queryKey: linkKeys.habit(habitId), queryFn: () => readingLinksApi.forHabit(habitId) });
 
 export function useCreateLink() {
@@ -72,39 +71,44 @@ export function useRemoveLink() {
   return useMutation({ mutationFn: (id: string) => readingLinksApi.remove(id), onSuccess: () => refreshLinks(qc), onError: fail("Couldn't remove that link") });
 }
 
-const eventKey = (e: LinkEvent) => (e.kind === 'habit' ? `${e.linkId}:${e.day}` : `${e.linkId}:m`);
-
 /**
- * What the last book update did for linked habits and milestones. Kept in the query cache so it
- * survives the progress form remounting after a save, and shown until answered, dismissed or replaced.
+ * What the last update to a book, series or movie did for linked habits and milestones. Kept in the
+ * query cache so it survives the page's forms remounting after a save, and shown until answered,
+ * dismissed or replaced.
  */
-export function useLinkNotices(bookId: string) {
+export function useLinkNotices(sourceId: string) {
   const qc = useQueryClient();
-  const key = linkKeys.notices(bookId);
+  const key = linkKeys.notices(sourceId);
+  const [busy, setBusy] = useState(false);
   const { data } = useQuery<LinkNotice[]>({ queryKey: key, queryFn: () => [], initialData: [], staleTime: Infinity, gcTime: Infinity });
   const drop = (e: LinkEvent) => qc.setQueryData<LinkNotice[]>(key, (prev) => (prev ?? []).filter((n) => eventKey(n.event) !== eventKey(e)));
 
-  /** Accept a suggestion (sign 1) or take back an automatic change (sign -1). */
-  const send = async (e: LinkEvent, sign: 1 | -1) => {
+  /** Accept a suggestion (`counted`), or take back an automatic change. */
+  const send = async (e: LinkEvent, counted: boolean) => {
+    // Reading is an amount: a second tap would add it twice.
+    if (busy) return;
+    setBusy(true);
     try {
-      if (e.kind === 'milestone') await readingLinksApi.complete(e.linkId, { done: sign === 1 });
-      else await readingLinksApi.contribute(e.linkId, { day: e.day, delta: sign * e.delta, unit: e.unit });
+      if (e.kind === 'milestone') await readingLinksApi.complete(e.linkId, { done: counted });
+      else await readingLinksApi.contribute(e.linkId, contributionFor(e, counted));
       drop(e);
       await qc.invalidateQueries({ queryKey: compassKeys.all });
     } catch (err) {
       Alert.alert("Couldn't update that", describeError(err));
+    } finally {
+      setBusy(false);
     }
   };
 
-  return { notices: data, accept: (e: LinkEvent) => send(e, 1), undo: (e: LinkEvent) => send(e, -1), dismiss: drop };
+  return { notices: data, busy, accept: (e: LinkEvent) => send(e, true), undo: (e: LinkEvent) => send(e, false), dismiss: drop };
 }
 
-/** Replace a book's notices with what an update just did. Not a hook, so mutations can call it. */
-export function announceLinks(qc: QueryClient, bookId: string, outcome: LinkOutcome | undefined) {
+/** Replace a source's notices with what an update just did. Not a hook, so mutations can call it. */
+export function announceLinks(qc: QueryClient, sourceId: string, outcome: LinkOutcome | undefined) {
   const notices: LinkNotice[] = [
     ...(outcome?.applied ?? []).map((event) => ({ kind: 'applied' as const, event })),
     ...(outcome?.suggestions ?? []).map((event) => ({ kind: 'suggested' as const, event })),
   ];
-  qc.setQueryData(linkKeys.notices(bookId), notices);
-  if (outcome?.applied.length) void qc.invalidateQueries({ queryKey: compassKeys.all });
+  qc.setQueryData(linkKeys.notices(sourceId), notices);
+  if (outcome?.applied.length || outcome?.changed) void qc.invalidateQueries({ queryKey: compassKeys.all });
 }

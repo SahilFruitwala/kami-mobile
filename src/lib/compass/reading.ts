@@ -1,4 +1,4 @@
-/* Ported verbatim from the web app (../kami, e4e36c2): keep in sync; do not fork the maths. */
+/* Ported verbatim from the web app (../kami, ad6a2c8): keep in sync; do not fork the maths. */
 /** Rules for turning a book update into reading on a habit's day. Pure. */
 
 export type BookPosition = {
@@ -33,7 +33,7 @@ export function readingDelta(
  */
 export function readingCounts(
   amount: number,
-  unit: "pages" | "percent" | "minutes" | "articles",
+  unit: "pages" | "percent" | "minutes" | "articles" | "episodes" | "movies",
   threshold: number | null,
 ): boolean {
   if (amount <= 0) return false;

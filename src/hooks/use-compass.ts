@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 
 import { showToast } from '@/components/toast';
@@ -13,6 +14,8 @@ export const compassKeys = {
   all: ['compass'] as const,
   quarter: (id: string) => ['compass', 'quarter', id] as const,
   year: (year: number) => ['compass', 'year', year] as const,
+  /** Deliberately not under `all`: a check-in shouldn't look everything up again. */
+  reviewPack: ['compass-review-pack'] as const,
 };
 const KEY = compassKeys.all;
 
@@ -127,6 +130,20 @@ export function useSaveReview() {
     onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
     onError: (err) => showToast(describeError(err, "Couldn't save your review.")),
   });
+}
+
+/**
+ * What the weekly review suggests looking at. Quiet if it fails (or the server predates it): the
+ * review works without it. Looks again on returning to the screen, since tabs stay mounted.
+ */
+export function useReviewPack() {
+  const client = useQueryClient();
+  useFocusEffect(
+    useCallback(() => {
+      void client.refetchQueries({ queryKey: compassKeys.reviewPack, stale: true }, { cancelRefetch: false });
+    }, [client]),
+  );
+  return useQuery({ queryKey: compassKeys.reviewPack, queryFn: compassApi.reviewPack, enabled: serverReady, retry: false, staleTime: 10_000 });
 }
 
 export function useCloseQuarter() {

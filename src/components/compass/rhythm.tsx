@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Card, useGoalColor } from '@/components/compass/parts';
+import { ReviewSuggestions } from '@/components/compass/review-suggestions';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Field, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -11,6 +12,7 @@ import type { CompassGoal, CompassRhythm, GoalOutcome, ReviewAnswers } from '@/l
 import { quarterId, type QuarterKey } from '@/lib/compass/dates';
 import { goalProgress } from '@/lib/compass/engine';
 import { pct, shortDay } from '@/lib/compass/format';
+import type { CompassModel } from '@/lib/compass/model';
 
 export const quarterLabel = (q: QuarterKey) => `Q${q.quarter} ${q.year}`;
 
@@ -53,8 +55,8 @@ const QUESTIONS: [keyof ReviewAnswers, string, string][] = [
   ['change', 'One change for next week', 'Study before work, not after'],
 ];
 
-/** Open Friday → Tuesday. Saves a moment after you stop typing. */
-export function ReviewCard({ rhythm }: { rhythm: CompassRhythm }) {
+/** Open Friday → Tuesday. Saves a moment after you stop typing, and on leaving a field. */
+export function ReviewCard({ rhythm, model, onOpenHabit }: { rhythm: CompassRhythm; model: CompassModel; onOpenHabit: (id: string) => void }) {
   const week = rhythm.reviewWeek;
   const { mutate, isPending } = useSaveReview();
   const [answers, setAnswers] = useState<ReviewAnswers>(rhythm.review ?? { moved: '', blocked: '', change: '' });
@@ -65,12 +67,17 @@ export function ReviewCard({ rhythm }: { rhythm: CompassRhythm }) {
 
   if (!week) return null;
 
+  const save = (next: ReviewAnswers) => {
+    clearTimeout(timer.current);
+    mutate({ weekStart: week, answers: next }, { onSuccess: () => setSaved(true) });
+  };
+
   const change = (key: keyof ReviewAnswers, text: string) => {
     const next = { ...answers, [key]: text };
     setAnswers(next);
     setSaved(false);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => mutate({ weekStart: week, answers: next }, { onSuccess: () => setSaved(true) }), 900);
+    timer.current = setTimeout(() => save(next), 900);
   };
 
   return (
@@ -85,9 +92,18 @@ export function ReviewCard({ rhythm }: { rhythm: CompassRhythm }) {
         {QUESTIONS.map(([key, q, hint]) => (
           <View key={key} style={styles.field}>
             <ThemedText type="smallBold">{q}</ThemedText>
-            <Field autoCapitalize="sentences" multiline maxLength={1000} placeholder={hint} value={answers[key]} onChangeText={(t) => change(key, t)} />
+            <Field
+              autoCapitalize="sentences"
+              multiline
+              maxLength={1000}
+              placeholder={hint}
+              value={answers[key]}
+              onChangeText={(t) => change(key, t)}
+              onBlur={() => !saved && save(answers)}
+            />
           </View>
         ))}
+        <ReviewSuggestions model={model} onOpenHabit={onOpenHabit} />
       </Card>
     </View>
   );
