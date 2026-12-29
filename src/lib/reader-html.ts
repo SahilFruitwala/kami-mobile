@@ -2,11 +2,13 @@
  * DOM helpers for the reader (run inside the reader's DOM component, never in the native runtime).
  *
  * - `prepareArticle` sanitises the stored article HTML, resolves image/link URLs and tags readable
- *   blocks (`data-b`) for read-aloud.
+ *   blocks (`data-b`) for read-aloud and headings (`data-toc`) for the contents list.
  * - `paintHighlights` wraps each saved quote in `<mark data-hid>` — the same first,
  *   whitespace-tolerant match as the web's `highlight-html.ts`, so highlights land identically.
  * - `selectionQuote` turns a text selection into the quote we store, widened to whole words.
  */
+
+import { TOC_HEADINGS, tocEntries, tocId, type TocEntry } from './reader-toc';
 
 const DROP = 'script, style, link, meta, iframe, frame, object, embed, form, input, button, select, textarea, noscript, template, svg, canvas, video, audio';
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, figcaption, dt, dd, td, th';
@@ -15,6 +17,8 @@ export type PreparedArticle = {
   html: string;
   /** Plain text of each `data-b` block, in document order (for read-aloud). */
   blocks: string[];
+  /** Contents list; each entry's heading carries its id as `data-toc`. */
+  headings: TocEntry[];
 };
 
 const absolute = (value: string, base: string) => {
@@ -32,7 +36,7 @@ const absolute = (value: string, base: string) => {
 export function prepareArticle(html: string, articleUrl: string, apiOrigin: string, nativeImages = false): PreparedArticle {
   const doc = new DOMParser().parseFromString(`<div id="kami-root">${html}</div>`, 'text/html');
   const root = doc.getElementById('kami-root');
-  if (!root) return { html: '', blocks: [] };
+  if (!root) return { html: '', blocks: [], headings: [] };
 
   root.querySelectorAll(DROP).forEach((el) => el.remove());
   root.querySelectorAll('*').forEach((el) => {
@@ -88,7 +92,10 @@ export function prepareArticle(html: string, articleUrl: string, apiOrigin: stri
     }
   }
 
-  return { html: root.outerHTML, blocks };
+  const headings = [...root.querySelectorAll(TOC_HEADINGS)];
+  headings.forEach((el, i) => el.setAttribute('data-toc', tocId(i)));
+
+  return { html: root.outerHTML, blocks, headings: tocEntries(headings) };
 }
 
 /* ---------- highlights ---------- */
