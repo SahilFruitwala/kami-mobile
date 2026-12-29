@@ -9,12 +9,18 @@ import { Alert } from 'react-native';
 import { AccountRows } from '@/components/account-rows';
 import { ActionRow, ControlRow, GroupedList, InfoRow, LinkRow, NoteText, Section, SectionFooter } from '@/components/grouped-list';
 import { showToast } from '@/components/toast';
+import { Screen } from '@/components/ui';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useImportBooks } from '@/hooks/use-shelves';
 import { parseBookCsv } from '@/lib/goodreads';
 import { useCompass, useSetWeekStart } from '@/hooks/use-compass';
-import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats } from '@/hooks/use-library';
+import { organizeLibrary, useAiStatus } from '@/hooks/use-ai';
+import { useAllowance } from '@/hooks/use-narration';
+import { saveLinks, BULK_LIMIT } from '@/lib/library-actions';
+import { NARRATION_VOICES, isNarrationVoice } from '@/lib/narration/voices';
+import { words } from '@/lib/narration/format';
+import { useFailedWrites, useLastSync, usePendingWrites, useStorageStats, useUnfiledCount } from '@/hooks/use-library';
 import { API_URL } from '@/lib/api/client';
 import { describeError } from '@/lib/api/errors';
 import { authEnabled } from '@/lib/auth/provider';
@@ -44,6 +50,7 @@ export default function SettingsScreen() {
   const { data: stats } = useStorageStats();
 
   return (
+    <Screen title="Settings">
     <GroupedList>
       <Section title="Account">
         {authEnabled ? <AccountRows /> : <InfoRow title="Account" value="Not configured" />}
@@ -86,6 +93,29 @@ export default function SettingsScreen() {
         </SectionFooter>
       </Section>
 
+      <Section title="Reading">
+        <Switch label="Offer to resume where I left off" value={prefs.resume} onValueChange={(resume) => setPrefs({ resume })} />
+        <SectionFooter>
+          <NoteText>When you reopen an article you were part-way through, KAMI returns to your place. Progress stays on this device.</NoteText>
+        </SectionFooter>
+      </Section>
+
+      <Section title="Organize">
+        <LinkRow title="Folders & tags" onPress={() => router.push('/library/organize')} />
+        <SectionFooter>
+          <NoteText>Rename, merge or remove folders and tags across your whole library.</NoteText>
+        </SectionFooter>
+      </Section>
+
+      {serverReady ? <AutoOrganizeSection /> : null}
+      {serverReady ? <ListeningSection /> : null}
+
+      <Section title="Capture">
+        <SectionFooter>
+          <NoteText>Share any page to KAMI from Safari or another app, or tap + in the Library to paste a link. For pages that block capture, use Save to KAMI on desktop, then it appears here after a sync.</NoteText>
+        </SectionFooter>
+      </Section>
+
       <Section title="Sync & storage">
         {serverReady ? <SyncRows /> : null}
         <InfoRow
@@ -105,9 +135,10 @@ export default function SettingsScreen() {
       {serverReady ? (
         <Section title="Data">
           <ExportRow />
+          <ImportLibraryRow />
           <ImportBooksRow />
           <SectionFooter>
-            <NoteText>A JSON file with every article, highlight and folder. Highlights alone can be exported from the Vault.</NoteText>
+            <NoteText>Export is a JSON file with every article, highlight and folder; highlights alone can be exported from the Vault. Import adds the links from a KAMI library file you don’t already have.</NoteText>
           </SectionFooter>
         </Section>
       ) : null}
@@ -121,6 +152,12 @@ export default function SettingsScreen() {
         </Section>
       ) : null}
 
+      <Section title="Help">
+        <SectionFooter>
+          <NoteText>1. Save. Share a page to KAMI, or paste a link. 2. Read. Articles open as clean text and work offline. 3. Keep. Highlight passages and they gather in the Vault. Find anything from the Library’s search and tags.</NoteText>
+        </SectionFooter>
+      </Section>
+
       <Section title="About">
         <InfoRow title="Version" value={Constants.expoConfig?.version ?? '—'} />
         {API_URL ? <InfoRow title="Server" value={API_URL.replace(/^https?:\/\//, '')} /> : null}
@@ -129,6 +166,7 @@ export default function SettingsScreen() {
         <LinkRow title="Open-source licenses" onPress={() => router.push('/settings/licenses')} />
       </Section>
     </GroupedList>
+    </Screen>
   );
 }
 
@@ -279,4 +317,111 @@ function ExportRow() {
     }
   };
   return <ActionRow title={busy ? 'Preparing export…' : 'Export library'} onPress={run} />;
+}
+
+/** Auto-organize with AI: tags and a folder for articles that have neither. Hidden when AI is off. */
+function AutoOrganizeSection() {
+  const ai = useAiStatus();
+  const auto = usePrefs((s) => s.prefs.autoOrganize);
+  const { data: waiting } = useUnfiledCount();
+  const [left, setLeft] = useState<number | null>(null);
+  const [running, setRunning] = useState(false);
+  if (!ai.enabled) return null;
+
+  const run = async () => {
+    if (running) return;
+    setRunning(true);
+    try {
+      const filed = await organizeLibrary(setLeft);
+      showToast(filed ? `Filed ${filed} ${filed === 1 ? 'article' : 'articles'}` : 'Nothing new to file');
+    } catch (e) {
+      Alert.alert('Could not organize', describeError(e, 'Please try again.'));
+    } finally {
+      setRunning(false);
+      setLeft(null);
+    }
+  };
+
+  return (
+    <Section title="Auto-organize with AI">
+      <Switch label="Organize new articles automatically" value={auto} onValueChange={(autoOrganize) => usePrefs.getState().setPrefs({ autoOrganize })} />
+      <ActionRow title={running ? (left == null ? 'Organizing…' : `Organizing… ${left} left`) : 'Organize existing articles'} onPress={run} />
+      <InfoRow title="Waiting" value={waiting == null ? '…' : `${waiting} untagged & unfiled`} />
+      <SectionFooter>
+        <NoteText>Adds a few tags and, when one fits, a folder to articles that have neither. Your own tags and folders are never changed.</NoteText>
+      </SectionFooter>
+    </Section>
+  );
+}
+
+const ENTRY_LABEL = { grant: 'Added', reserve: 'Narration', release: 'Returned' } as const;
+
+/** Narration voice and allowance (web Settings → Listening). Hidden when narration isn't set up on the server. */
+function ListeningSection() {
+  const ai = useAiStatus();
+  const { data } = useAllowance(ai.narration);
+  const voice = usePrefs((s) => s.prefs.narrationVoice);
+  if (!ai.narration || !data?.enabled) return null;
+  const entries = (data.entries ?? []).slice(0, 5);
+
+  return (
+    <Section title="Listening">
+      <ControlRow title="Voice">
+        <Picker selectedValue={voice} onValueChange={(v) => isNarrationVoice(v) && usePrefs.getState().setPrefs({ narrationVoice: v })}>
+          {NARRATION_VOICES.map((v) => (
+            <Picker.Item key={v.id} label={`${v.name} · ${v.accent}`} value={v.id} />
+          ))}
+        </Picker>
+      </ControlRow>
+      <InfoRow title="Available" value={`${data.available.toLocaleString()} characters · ~${words(data.available).toLocaleString()} words`} />
+      {data.reserved > 0 ? <InfoRow title="Held by narrations in progress" value={`${data.reserved.toLocaleString()}`} /> : null}
+      {entries.map((e) => (
+        <InfoRow
+          key={e.id}
+          title={`${ENTRY_LABEL[e.kind]}${e.note ? `, ${e.note}` : ''}`}
+          value={`${e.chars > 0 ? '+' : '−'}${Math.abs(e.chars).toLocaleString()}`}
+        />
+      ))}
+      <SectionFooter>
+        <NoteText>
+          {data.available <= 0 && !entries.length
+            ? "You don't have narration allowance yet. Ask whoever runs this KAMI to add some."
+            : 'Each narration spends characters from your allowance, about one for every letter read. The voice applies to audio you create from now on.'}
+        </NoteText>
+      </SectionFooter>
+    </Section>
+  );
+}
+
+/** Add the links from a KAMI library JSON export that aren't in the library yet. */
+function ImportLibraryRow() {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (busy) return;
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain', '*/*'], copyToCacheDirectory: true });
+      const asset = picked.canceled ? null : picked.assets[0];
+      if (!asset) return;
+      setBusy(true);
+      const parsed = JSON.parse(await new File(asset.uri).text()) as { library?: { url?: unknown }[] };
+      if (!Array.isArray(parsed?.library)) throw new Error('That JSON is not a KAMI library export.');
+      const urls = [...new Set(parsed.library.map((r) => r?.url).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u)))];
+      if (!urls.length) return Alert.alert('Nothing to import', 'No article links found in that file.');
+      let saved = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (let i = 0; i < urls.length; i += BULK_LIMIT) {
+        const r = await saveLinks(urls.slice(i, i + BULK_LIMIT));
+        saved += r.saved;
+        skipped += r.skipped;
+        failed += r.failed.length;
+      }
+      showToast(`Imported ${saved} ${saved === 1 ? 'article' : 'articles'}${skipped ? ` (${skipped} already saved)` : ''}${failed ? `, ${failed} failed` : ''}`);
+    } catch (e) {
+      Alert.alert('Import failed', describeError(e, 'Could not read that file.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <ActionRow title={busy ? 'Importing…' : 'Import library (JSON)'} onPress={run} />;
 }

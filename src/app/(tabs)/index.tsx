@@ -116,7 +116,7 @@ export default function LibraryScreen() {
               }}
             />
             <IconButton
-              name="heart-outline"
+              name="star-outline"
               label="Favorite"
               onPress={() => {
                 void setFavorited(selectedIds, true);
@@ -205,7 +205,7 @@ const Row = memo(function Row({ item, selecting, selected, onOpen, onToggle }: R
       enabled={!selecting}
       onSwipeStart={() => (swiped.current = Date.now())}
       left={{
-        icon: item.favorited ? 'heart-dislike-outline' : 'heart',
+        icon: item.favorited ? 'star-outline' : 'star',
         label: item.favorited ? 'Unfavorite' : 'Favorite',
         color: theme.accent,
         onAction: () => void setFavorited([item.id], !item.favorited),

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { libraryApi } from '@/lib/api/library';
 import type { Folder } from '@/lib/api/types';
 import { onDbChange, type DbTable } from '@/lib/db';
-import { folderCounts, getItem, getProgress, listAllHighlights, listFolders, listItems, listTags, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
+import { countUnfiled, folderCounts, getItem, getProgress, listAllHighlights, listFolders, listItems, listTags, storageStats, type ItemFilter, type ItemSummary, type LocalItem } from '@/lib/db/items';
 import { listFailed, pendingCount, type FailedRow } from '@/lib/db/outbox';
 import { serverReady } from '@/lib/server-ready';
 import { lastSyncAt } from '@/lib/sync/bootstrap';
@@ -67,6 +67,8 @@ export const useFailedWrites = () => useDbQuery<FailedRow[]>(listFailed, [], ['o
 export const useLastSync = () => useDbQuery<number | null>(lastSyncAt, [], ['meta']);
 
 export const useStorageStats = () => useDbQuery(storageStats, [], ['items']);
+
+export const useUnfiledCount = () => useDbQuery(countUnfiled, [], ['items']);
 
 export const useAllHighlights = () => useDbQuery(listAllHighlights, [], ['items']);
 

@@ -151,6 +151,12 @@ export async function storageStats(): Promise<{ items: number; bodyChars: number
   return { items: r?.n ?? 0, bodyChars: r?.chars ?? 0 };
 }
 
+/** Articles with no tags and no folder: what Auto-organize works on (link-only stubs are skipped). */
+export async function countUnfiled(): Promise<number> {
+  const db = await getDb();
+  return (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE tags_json = '[]' AND folder_id IS NULL AND archived = 0"))?.n ?? 0;
+}
+
 export async function countItems(): Promise<number> {
   const db = await getDb();
   return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM items'))?.n ?? 0;

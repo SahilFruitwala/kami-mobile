@@ -4,8 +4,9 @@ import { useEffect } from 'react';
 import { aiApi } from '@/lib/api/ai';
 import { libraryApi } from '@/lib/api/library';
 import type { LibraryItem } from '@/lib/api/types';
-import { applyServerCopy, patchItemLocal, type LocalItem } from '@/lib/db/items';
+import { applyServerCopy, patchItemLocal, patchItemsLocal, type LocalItem } from '@/lib/db/items';
 import { keepItemImages } from '@/lib/library-actions';
+import { usePrefs } from '@/lib/prefs';
 import { serverReady } from '@/lib/server-ready';
 
 export const aiKeys = {
@@ -18,6 +19,50 @@ export const aiKeys = {
 export function useAiStatus() {
   const q = useQuery({ queryKey: aiKeys.status(), queryFn: aiApi.status, enabled: serverReady, staleTime: 5 * 60_000 });
   return { enabled: q.data?.enabled === true, narration: q.data?.narration === true, loading: q.isPending && serverReady };
+}
+
+const MAX_ORGANIZE_ROUNDS = 40;
+let organizing: Promise<number> | null = null;
+
+/**
+ * File untagged, unfiled articles batch by batch. The server saves each result, so it is only
+ * mirrored into SQLite here. One run at a time; resolves to how many were filed.
+ */
+export function organizeLibrary(onProgress?: (remaining: number) => void): Promise<number> {
+  if (organizing) return organizing;
+  organizing = (async () => {
+    const tried: string[] = [];
+    let filed = 0;
+    try {
+      for (let round = 0; round < MAX_ORGANIZE_ROUNDS; round++) {
+        const progress = await aiApi.organize(tried);
+        if (!progress.enabled) break;
+        await patchItemsLocal(progress.done.map((d) => ({ id: d.id, patch: { tags: d.tags, ...(d.folderId ? { folderId: d.folderId } : {}) } })));
+        filed += progress.done.length;
+        tried.push(...progress.attempted);
+        onProgress?.(progress.remaining);
+        if (progress.remaining === 0 || progress.attempted.length === 0) break;
+      }
+    } finally {
+      organizing = null;
+    }
+    return filed;
+  })();
+  return organizing;
+}
+
+/** Quietly file whatever is untouched, once per launch, when the preference and the server allow it. */
+let autoOrganizeStarted = false;
+export function useAutoOrganize() {
+  const { enabled } = useAiStatus();
+  const auto = usePrefs((s) => s.prefs.autoOrganize);
+  useEffect(() => {
+    if (!enabled || !auto || autoOrganizeStarted) return;
+    autoOrganizeStarted = true;
+    void organizeLibrary().catch(() => {
+      autoOrganizeStarted = false; // rate limited or provider trouble: try again next time
+    });
+  }, [enabled, auto]);
 }
 
 export function useArticleSummary(id: string, enabled: boolean) {

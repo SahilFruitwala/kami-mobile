@@ -257,7 +257,7 @@ function Reader({ item, savedProgress }: { item: LocalItem; savedProgress: numbe
               />
               {ai.enabled ? <IconButton name="sparkles-outline" label="Gist" active={gist} onPress={() => setGist(true)} /> : null}
               <IconButton
-                name={item.favorited ? 'heart' : 'heart-outline'}
+                name={item.favorited ? 'star' : 'star-outline'}
                 label={item.favorited ? 'Unfavorite' : 'Favorite'}
                 active={item.favorited}
                 onPress={() => void setFavorited([item.id], !item.favorited)}

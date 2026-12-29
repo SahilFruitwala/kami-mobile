@@ -11,7 +11,7 @@ pnpm lint && pnpm typecheck && pnpm test
 ## Status
 
 - **Onboarding & sign-in:** first-run welcome pages, then Clerk hosted sign-in / sign-up (`src/app/onboarding.tsx`, `src/app/sign-in.tsx`, guards in `src/app/_layout.tsx`). Without `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` the app runs local-only and skips sign-in.
-- **Library, Reader, Vault, Add** run on a local SQLite store (`src/lib/db/`) with an offline write queue (`src/lib/sync/`, exponential backoff, `retry-after`). Library has swipe archive / favourite, pull-to-refresh, a copied-link banner, offline banner, and Folders & tags (More tab).
+- **Library, Reader, Vault, Add** run on a local SQLite store (`src/lib/db/`) with an offline write queue (`src/lib/sync/`, exponential backoff, `retry-after`). Library has swipe archive / favourite, pull-to-refresh, a copied-link banner, offline banner, and Folders & tags (Settings tab).
 - **Reader:** the article is rendered in an Expo DOM component (`src/components/reader/reader-body.tsx`) so highlighting uses the platform's text selection — long-press a word, drag the handles, pick an ink. Highlights are quotes anchored like the web (`src/lib/reader-html.ts`).
 - **Capture:** share sheet (expo-sharing share extension / Android intent → `src/app/share.tsx`), `kamimobile://save?url=…`, single or bulk paste (≤50 links). Saves confirm with a toast and Undo.
 - **Offline:** article images are kept in an on-device store when an article is saved or opened (`src/lib/reader-images.ts`); link-only saves are fetched again when the connection returns.

@@ -30,6 +30,16 @@ export type TidyResult = {
   removed: string[];
 };
 
+/** One batch of Auto-organize. `done` is already saved on the server. */
+export type OrganizeProgress = {
+  enabled: boolean;
+  done: { id: string; tags: string[]; folderId: string | null }[];
+  /** Ids this batch tried, so the next call can skip them. */
+  attempted: string[];
+  /** Untagged, unfiled articles still waiting. */
+  remaining: number;
+};
+
 export const aiApi = {
   status: () => http.get<AiStatus>('/api/ai/status'),
   /** Cached summary, or null when none was made yet. */
@@ -40,5 +50,7 @@ export const aiApi = {
   /** Put back the copy as it was before the clean-up. */
   restoreOriginal: (id: string) => http.post<LibraryItem>(`/api/ai/articles/${seg(id)}/restore-original`),
   /** Tag with up to three fixed categories; returns the article's full tag list. */
+  /** File the next few untagged, unfiled articles; `exclude` lists ids already tried. */
+  organize: (exclude: string[] = []) => http.post<OrganizeProgress>('/api/ai/organize', { exclude }),
   autoTag: (id: string) => http.post<{ tags: string[] }>(`/api/ai/articles/${seg(id)}/autotag`),
 };

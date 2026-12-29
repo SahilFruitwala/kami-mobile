@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 
 import { NamePrompt } from '@/components/name-prompt';
+import { useAutoOrganize } from '@/hooks/use-ai';
 import { useTheme } from '@/hooks/use-theme';
 
 type Name = keyof typeof Ionicons.glyphMap;
@@ -13,6 +14,7 @@ const icon = (name: Name) =>
 
 export default function TabsLayout() {
   const theme = useTheme();
+  useAutoOrganize();
   return (
     <>
       <Tabs
@@ -26,7 +28,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="compass" options={{ title: 'Compass', tabBarIcon: icon('compass-outline') }} />
         <Tabs.Screen name="shelves" options={{ title: 'Shelves', tabBarIcon: icon('albums-outline') }} />
         <Tabs.Screen name="vault" options={{ title: 'Vault', tabBarIcon: icon('bookmarks-outline') }} />
-        <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle-outline') }} />
+        <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('settings-outline') }} />
       </Tabs>
       <NamePrompt />
     </>

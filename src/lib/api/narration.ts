@@ -16,6 +16,8 @@ export type Refusal =
   | { code: 'no_allowance'; needed: number; available: number };
 
 /** The caller's narration allowance (never the Deepgram balance). */
+export type AllowanceEntry = { id: string; kind: 'grant' | 'reserve' | 'release'; chars: number; note: string | null; createdAt: number };
+
 export type AllowanceView = {
   /** Narration is set up on this server. */
   enabled: boolean;
@@ -23,6 +25,8 @@ export type AllowanceView = {
   available: number;
   /** Characters set aside by unfinished narrations. */
   reserved: number;
+  /** Recent movements, newest first. */
+  entries?: AllowanceEntry[];
 };
 
 /** An article's narration as its owner sees it. */

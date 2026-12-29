@@ -57,12 +57,12 @@ Applying that:
 Five tabs; reading-first still; the freed Feeds slot goes to Compass.
 
 ```
-Library · Compass · Shelves · Vault · More
+Library · Compass · Shelves · Vault · Settings
 ```
 
 - **Library** gains a slim "desk" header (continue reading, N waiting) — the useful part of web's `/app` home — instead of a separate Home tab.
 - **Compass** tab opens on **Today** (habits due, one-tap check-in, passes), segmented with **Week · Quarter**. Goal detail is a pushed screen. Year view and review/retro are pushed screens from Quarter.
-- **More**: Folders & tags · Sync issues · Settings (· Narration allowance read-only inside Settings → Listening).
+- **Settings** (a tab, mirroring the web's settings page): Account (display name) · Appearance · Saving · Reading · Organize (Folders & tags) · Auto-organize · Listening (voice + allowance) · Capture · Sync & storage · Data (export, import) · Help · About.
 
 Pushed screens: Reader, Shelf detail, Goal detail, Habit sheet. Modals: Add, Shelf lookup, Gist/Tidy sheets, check-in backfill.
 

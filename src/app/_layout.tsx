@@ -68,6 +68,9 @@ function RootNavigator() {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
 
+  // Hold the screens until fonts are in: text laid out in the fallback face stays clipped to its width after the swap.
+  if (!ready) return null;
+
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={!onboarded}>
@@ -84,7 +87,7 @@ function RootNavigator() {
         <Stack.Screen name="shelves/[kind]/[id]" />
         <Stack.Screen name="shelves/add" options={{ presentation: 'modal' }} />
         <Stack.Screen name="add" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="settings/index" options={{ ...pushed, title: 'Settings' }} />
+        <Stack.Screen name="settings/name" options={{ ...pushed, title: 'Display name' }} />
         <Stack.Screen name="settings/reader" options={{ ...pushed, title: 'Reader' }} />
         <Stack.Screen name="settings/licenses" options={{ ...pushed, title: 'Licenses' }} />
         <Stack.Screen name="settings/delete-library" options={{ ...pushed, title: 'Delete library', presentation: 'modal' }} />

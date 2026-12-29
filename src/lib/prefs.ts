@@ -43,6 +43,8 @@ export type Prefs = {
   ink: HighlightColorId;
   /** The welcome pages have been seen on this device. */
   onboarded: boolean;
+  /** File new, untagged articles with AI (when the server has AI on). */
+  autoOrganize: boolean;
   /** Voice picked for new server-made audio. */
   narrationVoice: NarrationVoiceId;
   /** Playback speed of server-made audio. */
@@ -71,6 +73,7 @@ const defaults: Prefs = {
   offlineImages: true,
   ink: 'vermilion',
   onboarded: false,
+  autoOrganize: true,
   narrationVoice: DEFAULT_NARRATION_VOICE,
   narrationSpeed: 1,
 };

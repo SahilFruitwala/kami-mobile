@@ -1,9 +1,10 @@
 import { useAuth, useUser } from '@clerk/expo';
 import { Column, RNHostView, Row, Text } from '@expo/ui';
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { Alert, StyleSheet } from 'react-native';
 
-import { ActionRow, InfoRow } from '@/components/grouped-list';
+import { ActionRow, InfoRow, LinkRow } from '@/components/grouped-list';
 import { useLibraryTotal, usePendingWrites } from '@/hooks/use-library';
 import { useTheme } from '@/hooks/use-theme';
 import { plural } from '@/lib/format';
@@ -34,6 +35,7 @@ export function AccountRows() {
   return (
     <>
       <IdentityRow name={name} email={email} imageUrl={user?.hasImage ? user.imageUrl : null} />
+      <LinkRow title="Display name" value={user?.fullName || 'Not set'} onPress={() => router.push('/settings/name')} />
       {count ? <InfoRow title="Library" value={count} /> : null}
       <ActionRow title="Sign out" danger onPress={confirm} />
     </>
