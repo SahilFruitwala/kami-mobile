@@ -5,8 +5,9 @@ import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { GoalColor } from '@/lib/compass/colors';
-import { weekday } from '@/lib/compass/dates';
+import { shortDay, weekday } from '@/lib/compass/dates';
 import type { DayCell, HabitView } from '@/lib/compass/model';
+import { tapValue } from '@/lib/compass/summary';
 import { DAY_LETTERS, amount, currentRule, goalHex, pct, scheduleLabel, stepFor } from '@/lib/compass/format';
 
 /** The goal's colour for the current appearance (neutral for a habit with no goal). */
@@ -52,7 +53,7 @@ export function CheckRow({ view, onLog, onOpen }: { view: HabitView; onLog: (val
         accessibilityState={{ checked: done }}
         accessibilityLabel={habit.name}
         hitSlop={8}
-        onPress={() => onLog(counted ? (done ? 0 : (habit.target ?? 1)) : done ? 0 : 1)}
+        onPress={() => onLog(tapValue(view))}
         style={[styles.circle, { borderColor: color, backgroundColor: done ? color : 'transparent' }]}>
         {done ? <Ionicons name="checkmark" size={16} color="#fff" /> : null}
       </Pressable>
@@ -68,8 +69,20 @@ export function CheckRow({ view, onLog, onOpen }: { view: HabitView; onLog: (val
       {counted ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Take from ${habit.name}`}
+          accessibilityState={{ disabled: view.value <= 0 }}
+          disabled={view.value <= 0}
+          hitSlop={6}
+          onPress={() => onLog(Math.max(0, view.value - stepFor(habit)))}
+          style={[styles.plus, { backgroundColor: theme.backgroundElement, opacity: view.value <= 0 ? 0.4 : 1 }]}>
+          <Ionicons name="remove" size={18} color={theme.text} />
+        </Pressable>
+      ) : null}
+      {counted ? (
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={`Add to ${habit.name}`}
-          hitSlop={8}
+          hitSlop={6}
           onPress={() => onLog(view.value + stepFor(habit))}
           style={[styles.plus, { backgroundColor: theme.backgroundElement }]}>
           <Ionicons name="add" size={18} color={theme.text} />
@@ -92,7 +105,7 @@ export function DayStrip({ days, color, selected, onPick }: { days: DayCell[]; c
             key={d.day}
             disabled={!tappable}
             accessibilityRole="button"
-            accessibilityLabel={`${d.day}${d.met ? ', done' : ''}`}
+            accessibilityLabel={`${shortDay(d.day)}${d.met ? ', done' : ''}`}
             accessibilityState={{ selected: selected === d.day, disabled: !tappable }}
             onPress={() => onPick?.(d)}
             style={styles.cell}>
@@ -112,6 +125,21 @@ export function DayStrip({ days, color, selected, onPick }: { days: DayCell[]; c
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/** One bar per week of the quarter so far, darker where more of the target was hit. */
+export function WeekStrip({ weeks, color, label }: { weeks: (number | null)[]; color: string; label: string }) {
+  const theme = useTheme();
+  const spoken = weeks.flatMap((r, i) => (r === null ? [] : [`week ${i + 1} ${pct(r)}`])).join(', ');
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={`${label}: ${spoken || 'nothing yet'}`} style={styles.weeks}>
+      {weeks.map((r, i) => (
+        <View key={i} style={[styles.week, { backgroundColor: theme.backgroundSelected }]}>
+          {r !== null ? <View style={[styles.weekFill, { backgroundColor: color, opacity: 0.18 + r * 0.82 }]} /> : null}
+        </View>
+      ))}
     </View>
   );
 }
@@ -138,5 +166,8 @@ const styles = StyleSheet.create({
   strip: { flexDirection: 'row', justifyContent: 'space-between' },
   cell: { alignItems: 'center', gap: 4, minWidth: 36, paddingVertical: 4 },
   dot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2 },
+  weeks: { flexDirection: 'row', gap: 3 },
+  week: { flex: 1, height: 12, borderRadius: 3, overflow: 'hidden' },
+  weekFill: { flex: 1 },
   card: { borderRadius: Radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: Spacing.three, gap: Spacing.two },
 });

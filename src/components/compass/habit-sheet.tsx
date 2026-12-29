@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
-import { DayStrip, useGoalColor } from '@/components/compass/parts';
+import { DayStrip, WeekStrip, useGoalColor } from '@/components/compass/parts';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Field, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useCompassActions, useLogHabit } from '@/hooks/use-compass';
-import { daysBetween } from '@/lib/compass/dates';
-import { amount, currentRule, pct, scheduleLabel, shortDay } from '@/lib/compass/format';
+import { useCompass, useCompassActions, useLogHabit } from '@/hooks/use-compass';
+import { daysBetween, shortDay } from '@/lib/compass/dates';
+import { amount, currentRule, pct, scheduleLabel } from '@/lib/compass/format';
 import type { DayCell, HabitView } from '@/lib/compass/model';
 
 type Props = { view: HabitView | null; today: string; onClose: () => void; onEdit: (v: HabitView) => void };
@@ -30,10 +30,8 @@ function Body({ view, today, onClose, onEdit }: { view: HabitView; today: string
   const [picked, setPicked] = useState<string>(today);
   const [text, setText] = useState('');
 
-  const cells = new Map<string, DayCell>();
-  for (const d of view.days) cells.set(d.day, d);
-  for (const h of view.history) for (const d of h.days) cells.set(d.day, d);
-  const pickedCell = cells.get(picked);
+  const { data } = useCompass();
+  const logged = data?.logs.find((l) => l.habitId === habit.id && l.day === picked)?.value ?? 0;
 
   const pick = (d: DayCell) => {
     if (counted) {
@@ -77,7 +75,7 @@ function Body({ view, today, onClose, onEdit }: { view: HabitView; today: string
           <View style={{ flex: 1 }}>
             <Field
               keyboardType="decimal-pad"
-              placeholder={`${shortDay(picked)}: ${amount(pickedCell ? (pickedCell.met ? (habit.target ?? 1) : 0) : 0, habit.unit)} — enter amount`}
+              placeholder={`${shortDay(picked)}: ${amount(logged, habit.unit)} — enter amount`}
               value={text}
               onChangeText={setText}
               onSubmitEditing={saveAmount}
@@ -94,9 +92,11 @@ function Body({ view, today, onClose, onEdit }: { view: HabitView; today: string
         <Stat label="Consistency" value={pct(view.consistency)} />
       </View>
 
+      <WeekStrip weeks={view.weeks} color={color} label={`${habit.name}, week by week`} />
+
       {view.history.length ? (
         <View style={styles.stack}>
-          <ThemedText type="smallBold">Earlier weeks</ThemedText>
+          <ThemedText type="smallBold">Fill in earlier days</ThemedText>
           {view.history.map((h) => (
             <View key={h.week} style={styles.stack}>
               <ThemedText type="caption" themeColor="textSecondary">

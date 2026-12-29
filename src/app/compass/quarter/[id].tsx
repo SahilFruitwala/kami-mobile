@@ -12,6 +12,7 @@ import { Spacing } from '@/constants/theme';
 import { useQuarter } from '@/hooks/use-compass';
 import { useTheme } from '@/hooks/use-theme';
 import type { QuarterGoal } from '@/lib/api/compass';
+import { describeError, isTransient } from '@/lib/api/errors';
 import { quarterRange } from '@/lib/compass/dates';
 
 export default function QuarterScreen() {
@@ -25,7 +26,7 @@ export default function QuarterScreen() {
 function Quarter() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const { data, isPending } = useQuarter(id);
+  const { data, isPending, error, refetch, isRefetching } = useQuarter(id);
   const [form, setForm] = useState<{ goal: QuarterGoal | null } | null>(null);
 
   // The quarter you're in lives on the main tab.
@@ -33,6 +34,15 @@ function Quarter() {
     if (data?.mode === 'current') router.replace('/compass');
   }, [data?.mode]);
 
+  // Only an answer from the server says the quarter is closed; anything else is worth another try.
+  if (!data && error && isTransient(error)) {
+    return (
+      <View style={styles.failed}>
+        <Empty icon="alert-circle-outline" title="Couldn't load this quarter" hint={describeError(error)} />
+        <Button label="Try again" onPress={() => void refetch()} disabled={isRefetching} />
+      </View>
+    );
+  }
   if (!data) {
     return isPending ? (
       <Empty icon="hourglass-outline" title="Loading…" />
@@ -53,12 +63,12 @@ function Quarter() {
         {planning ? 'Draft goals and milestones now; they go live on the first day. Habits are added once it starts.' : 'Read-only. This is how the quarter ended.'}
       </ThemedText>
       {data.goals.length ? (
-        data.goals.map((g) => <GoalRow key={g.id} goal={g} onEdit={planning ? () => setForm({ goal: g }) : undefined} />)
+        data.goals.map((g) => <GoalRow key={g.id} goal={g} planning={planning} onEdit={planning ? () => setForm({ goal: g }) : undefined} />)
       ) : (
         <Empty
           icon="flag-outline"
           title={planning ? 'No goals drafted yet' : 'No goals that quarter'}
-          hint={planning ? 'One to three goals tends to work best. Add a few milestones to each.' : 'Nothing was planned for this quarter.'}
+          hint={planning ? 'One to three goals tends to work best. Add a few dated milestones to each.' : 'Nothing was planned for this quarter.'}
         />
       )}
       {planning ? <Button label="New goal" icon="add" onPress={() => setForm({ goal: null })} /> : null}
@@ -77,7 +87,7 @@ function Quarter() {
 
 const OUTCOME = { done: '✓ Done', carried: '→ Carried over', dropped: '✕ Dropped' } as const;
 
-function GoalRow({ goal, onEdit }: { goal: QuarterGoal; onEdit?: () => void }) {
+function GoalRow({ goal, planning, onEdit }: { goal: QuarterGoal; planning: boolean; onEdit?: () => void }) {
   const color = useGoalColor(goal.color);
   const done = goal.milestones.filter((m) => m.done).length;
   return (
@@ -94,8 +104,9 @@ function GoalRow({ goal, onEdit }: { goal: QuarterGoal; onEdit?: () => void }) {
         </ThemedText>
       ) : null}
       <ThemedText type="caption" themeColor="textSecondary">
-        {goal.milestones.length ? `${done} of ${goal.milestones.length} milestones` : 'No milestones'}
-        {goal.outcome ? ` · ${OUTCOME[goal.outcome]}` : ''}
+        {!goal.milestones.length ? 'No milestones' : planning ? `${goal.milestones.length} ${goal.milestones.length === 1 ? 'milestone' : 'milestones'}` : `${done} of ${goal.milestones.length} milestones done`}
+        {goal.outcome ? ` · ${OUTCOME[goal.outcome]}` : planning ? '' : ' · Not sorted yet'}
+        {goal.carriedFromGoalId ? ' · Carried over from last quarter' : ''}
       </ThemedText>
     </Card>
   );
@@ -104,6 +115,7 @@ function GoalRow({ goal, onEdit }: { goal: QuarterGoal; onEdit?: () => void }) {
 const styles = StyleSheet.create({
   content: { padding: Spacing.three, gap: Spacing.three },
   gap: { gap: Spacing.two },
+  failed: { flex: 1, padding: Spacing.three },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   swatch: { width: 10, height: 10, borderRadius: 5 },
 });

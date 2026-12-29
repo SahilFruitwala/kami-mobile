@@ -7,10 +7,12 @@ import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Empty, IconButton } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
-import { useYear } from '@/hooks/use-compass';
+import { useCompass, useYear } from '@/hooks/use-compass';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
 import { quarterId, quarterRange, type QuarterKey } from '@/lib/compass/dates';
 import { pct } from '@/lib/compass/format';
+import { monthTitle } from '@/lib/compass/calendar';
 import { buildYear, type YearGoal, type YearModel } from '@/lib/compass/year';
 
 const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
@@ -26,21 +28,29 @@ export default function YearScreen() {
 
 function Year() {
   const theme = useTheme();
-  const [year, setYear] = useState(new Date().getFullYear());
-  const { data, isPending, error } = useYear(year);
+  const compass = useCompass();
+  const [picked, setPicked] = useState<number | null>(null);
+  const thisYear = compass.model ? Number(compass.model.today.slice(0, 4)) : null;
+  const year = picked ?? thisYear;
+  const query = useYear(year);
+  const { data } = query;
+  const failed = year === null ? compass : query;
+  const { error } = failed;
   const model = useMemo(() => (data ? buildYear(data) : null), [data]);
-  const thisYear = data ? Number(data.today.slice(0, 4)) : year;
 
   return (
     <ScrollView contentContainerStyle={styles.content} style={{ backgroundColor: theme.background }}>
       <View style={styles.between}>
-        <ThemedText type="title">{year}</ThemedText>
-        <View style={styles.row}>
-          <IconButton name="chevron-back" label={`${year - 1}`} onPress={() => setYear(year - 1)} />
-          <IconButton name="chevron-forward" label={`${year + 1}`} onPress={() => (year < thisYear ? setYear(year + 1) : undefined)} />
-        </View>
+        <ThemedText type="title">{year ?? 'Year'}</ThemedText>
+        {year !== null && thisYear !== null ? (
+          <View style={styles.row}>
+            <IconButton name="chevron-back" label={`${year - 1}`} onPress={() => setPicked(year - 1)} />
+            {year < thisYear ? <IconButton name="chevron-forward" label={`${year + 1}`} onPress={() => setPicked(year + 1)} /> : null}
+          </View>
+        ) : null}
       </View>
-      {!model ? <Empty icon={error ? 'alert-circle-outline' : 'hourglass-outline'} title={error ? "The year couldn't load" : isPending ? 'Loading…' : 'Nothing here'} /> : null}
+      {!model ? <Empty icon={error ? 'alert-circle-outline' : 'hourglass-outline'} title={error ? "The year couldn't load" : 'Loading…'} hint={error ? describeError(error) : undefined} /> : null}
+      {error && !model ? <Button label="Try again" onPress={() => void failed.refetch()} disabled={failed.isRefetching} /> : null}
       {model ? (
         <>
           <ThemedText type="heading">Quarters</ThemedText>
@@ -106,8 +116,21 @@ function GoalChip({ g, current }: { g: YearGoal; current: boolean }) {
   );
 }
 
-function HabitMonths({ model }: { model: YearModel }) {
+function MonthSquare({ color, ratio, label }: { color: YearModel['rows'][number]['color']; ratio: number | null; label: string }) {
   const theme = useTheme();
+  const fill = useGoalColor(color);
+  return (
+    <View style={styles.cell}>
+      <View
+        accessible
+        accessibilityLabel={`${label}: ${ratio === null ? 'no data' : `${pct(ratio)} of weekly targets`}`}
+        style={[styles.square, { backgroundColor: ratio === null ? theme.backgroundSelected : fill, opacity: ratio === null ? 0.5 : 0.18 + 0.82 * Math.max(0, Math.min(1, ratio)) }]}
+      />
+    </View>
+  );
+}
+
+function HabitMonths({ model }: { model: YearModel }) {
   const [showArchived, setShowArchived] = useState(false);
   if (!model.rows.length) return null;
   const live = model.rows.filter((r) => !r.archived);
@@ -131,12 +154,7 @@ function HabitMonths({ model }: { model: YearModel }) {
               {row.name}
             </ThemedText>
             {row.months.map((r, i) => (
-              <View key={i} style={styles.cell}>
-                <View
-                  accessibilityLabel={`${row.name}, month ${i + 1}: ${r === null ? 'no data' : `${pct(r)} of weekly targets`}`}
-                  style={[styles.square, { backgroundColor: r === null ? theme.backgroundSelected : theme.accent, opacity: r === null ? 0.5 : 0.18 + 0.82 * Math.max(0, Math.min(1, r)) }]}
-                />
-              </View>
+              <MonthSquare key={i} color={row.color} ratio={r} label={`${row.name}, ${monthTitle(`${model.year}-${String(i + 1).padStart(2, '0')}`)}`} />
             ))}
           </View>
         ))}
