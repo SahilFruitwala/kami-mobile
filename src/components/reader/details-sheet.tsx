@@ -75,7 +75,7 @@ function Details({ item, onClose, onDelete, onHighlights }: Omit<Props, 'visible
       <ShareArticle item={item} onClose={onClose} />
       {item.highlights.length ? <Button label={`Highlights (${item.highlights.length})`} kind="plain" icon="bookmarks-outline" onPress={onHighlights} /> : null}
       <ReadImageText id={item.id} contentHtml={item.contentHtml} />
-      <ChipRow>
+      <ChipRow flush>
         {item.tags.map((t) => (
           <Chip key={t} label={`#${t} ✕`} selected onPress={() => void removeTag(item.id, t)} />
         ))}
@@ -91,7 +91,7 @@ function Details({ item, onClose, onDelete, onHighlights }: Omit<Props, 'visible
         }}
       />
       {folders.length ? (
-        <ChipRow>
+        <ChipRow flush>
           <Chip label="No folder" selected={item.folderId === null} onPress={() => void setFolder(item.id, null)} />
           {folders.map((f) => (
             <Chip key={f.id} label={f.name} selected={item.folderId === f.id} onPress={() => void setFolder(item.id, f.id)} />

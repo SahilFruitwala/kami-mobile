@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { showToast } from '@/components/toast';
 import { Button, Empty, Notice } from '@/components/ui';
@@ -35,6 +36,14 @@ function mergeSummary({ keep, drops, lost }: MergePlan): string {
 
 /** Articles saved more than once (same address), with a merge for each group. */
 export default function DuplicatesScreen() {
+  return (
+    <RequireServer what="Duplicates">
+      <DuplicatesContent />
+    </RequireServer>
+  );
+}
+
+function DuplicatesContent() {
   const theme = useTheme();
   const { userId } = useAuth();
   const { data: groups, error } = useDuplicateGroups();

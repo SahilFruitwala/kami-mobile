@@ -85,7 +85,7 @@ function RootNavigator() {
       </Stack.Protected>
 
       <Stack.Protected guard={onboarded && signedIn}>
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        <Stack.Screen name="(tabs)" options={{ title: 'KAMI', animation: 'fade' }} />
         <Stack.Screen name="article/[id]" />
         <Stack.Screen name="shelves/[kind]/[id]" />
         <Stack.Screen name="shelves/add" options={{ presentation: 'modal' }} />

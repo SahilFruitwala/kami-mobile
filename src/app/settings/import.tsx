@@ -4,6 +4,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { useEffect } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { RequireServer } from '@/components/require-server';
 import { ThemedText } from '@/components/themed-text';
 import { Button, ProgressBar } from '@/components/ui';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
@@ -80,6 +81,14 @@ const GROUPS: { title: string; note: string; sources: Source[] }[] = [
 
 /** Settings → Data → Import: every importer in one place. The import itself lives in `lib/import/job.ts`. */
 export default function ImportScreen() {
+  return (
+    <RequireServer what="Imports">
+      <ImportContent />
+    </RequireServer>
+  );
+}
+
+function ImportContent() {
   const theme = useTheme();
   const { userId } = useAuth();
   const job = useImportJob();

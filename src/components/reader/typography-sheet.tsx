@@ -23,6 +23,8 @@ export function TypographySheet({ visible, onClose }: { visible: boolean; onClos
         <Chip label="A−" onPress={() => setPrefs({ fontSize: Math.max(FONT_SIZE.min, prefs.fontSize - 1) })} />
         <ThemedText>{prefs.fontSize}pt</ThemedText>
         <Chip label="A+" onPress={() => setPrefs({ fontSize: Math.min(FONT_SIZE.max, prefs.fontSize + 1) })} />
+      </View>
+      <View style={styles.rowWrap}>
         {LINE_HEIGHTS.map((l) => (
           <Chip key={l.value} label={l.label} selected={prefs.lineHeight === l.value} onPress={() => setPrefs({ lineHeight: l.value })} />
         ))}

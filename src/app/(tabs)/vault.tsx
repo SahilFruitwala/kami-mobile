@@ -10,8 +10,8 @@ import { FilterSheet } from '@/components/vault/filter-sheet';
 import { SlipCard } from '@/components/vault/slip-card';
 import { HIGHLIGHT_INKS, Spacing } from '@/constants/theme';
 import { useAllHighlights } from '@/hooks/use-library';
+import { plural , capitalize } from '@/lib/format';
 import type { VaultSlip } from '@/lib/db/items';
-import { capitalize } from '@/lib/format';
 import { NO_FILTER, countSlips, describeShowing, filterSlips, isFiltered, type VaultFilter, type VaultSort } from '@/lib/vault';
 
 const NONE: VaultSlip[] = [];
@@ -107,7 +107,12 @@ export default function VaultScreen() {
           filtered ? null : (
             <View style={styles.counts}>
               <ThemedText type="caption" themeColor="textSecondary">
-                {counts.passages} Passages Inked · {counts.articles} Articles Connected · {counts.notes} Notes · {counts.tags.length} Thematic Tags
+                {[
+                  plural(counts.passages, 'Passage Inked', 'Passages Inked'),
+                  plural(counts.articles, 'Article Connected', 'Articles Connected'),
+                  plural(counts.notes, 'Note'),
+                  plural(counts.tags.length, 'Thematic Tag'),
+                ].join(' · ')}
               </ThemedText>
             </View>
           )
