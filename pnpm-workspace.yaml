@@ -2,4 +2,5 @@ allowBuilds:
   unrs-resolver: false
   browser-tabs-lock: false
   core-js: false
+  msw: false
   '@parcel/watcher': false
