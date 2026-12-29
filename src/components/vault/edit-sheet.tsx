@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button, Chip, ChipRow, Field, Sheet } from '@/components/ui';
-import { HIGHLIGHT_INKS } from '@/constants/theme';
+import { Button, Chip, Field, Sheet } from '@/components/ui';
+import { HIGHLIGHT_INKS, Spacing } from '@/constants/theme';
 import { HIGHLIGHT_NOTE_MAX } from '@/lib/api/types';
 import type { VaultSlip } from '@/lib/db/items';
 import { capitalize } from '@/lib/format';
@@ -30,11 +31,11 @@ function Editor({ slip, onClose }: { slip: VaultSlip; onClose: () => void }) {
       <ThemedText type="small" themeColor="textSecondary" numberOfLines={3}>
         “{slip.highlight.text}”
       </ThemedText>
-      <ChipRow>
+      <View style={styles.inks}>
         {HIGHLIGHT_INKS.map((c) => (
           <Chip key={c} label={capitalize(c)} selected={color === c} onPress={() => setColor(c)} />
         ))}
-      </ChipRow>
+      </View>
       <Field
         accessibilityLabel="Note"
         placeholder="Add a note (optional)"
@@ -51,3 +52,7 @@ function Editor({ slip, onClose }: { slip: VaultSlip; onClose: () => void }) {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  inks: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+});

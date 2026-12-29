@@ -82,7 +82,7 @@ export default function VaultScreen() {
         </ChipRow>
       ) : null}
       <View style={styles.status}>
-        <ThemedText type="caption" themeColor={filtered ? 'accent' : 'textSecondary'} accessibilityLiveRegion="polite" numberOfLines={2} style={styles.flex}>
+        <ThemedText type="caption" themeColor={filtered ? 'accent' : 'textSecondary'} accessibilityLiveRegion="polite" numberOfLines={3} style={styles.flex}>
           {describeShowing(shown.length, slips.length, applied)}
         </ThemedText>
         {filtered ? (
@@ -105,9 +105,11 @@ export default function VaultScreen() {
         contentContainerStyle={shown.length ? undefined : styles.grow}
         ListHeaderComponent={
           filtered ? null : (
-            <ThemedText type="caption" themeColor="textSecondary" style={styles.counts}>
-              {counts.passages} Passages Inked · {counts.articles} Articles Connected · {counts.notes} Notes · {counts.tags.length} Thematic Tags
-            </ThemedText>
+            <View style={styles.counts}>
+              <ThemedText type="caption" themeColor="textSecondary">
+                {counts.passages} Passages Inked · {counts.articles} Articles Connected · {counts.notes} Notes · {counts.tags.length} Thematic Tags
+              </ThemedText>
+            </View>
           )
         }
         ListEmptyComponent={
