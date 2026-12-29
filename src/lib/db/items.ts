@@ -1,6 +1,7 @@
 import type { Folder, Highlight, LibraryItem, TidyState } from '@/lib/api/types';
 import { dropArticle, replaceArticle } from '@/lib/collections';
 import { cleanFolderName, editsSinceSave, hasText, isUntouched, textOf, withPatch, type ArticleText } from '@/lib/library-item';
+import { DEFAULT_SORT, hasTag, likePattern, matchesQuery, type FolderFilter, type LibrarySort, type LibraryTab } from '@/lib/filter-library';
 
 import { editCollections } from './collections';
 import { getDb, notifyDbChange, transaction, type Db } from './index';
@@ -75,39 +76,61 @@ function toSummary(r: Omit<Row, 'content_html'>): ItemSummary {
 }
 
 export type ItemFilter = {
-  view: 'inbox' | 'archive' | 'favorites';
-  folderId?: string | null;
-  tag?: string;
+  view: LibraryTab;
+  favoritesOnly?: boolean;
+  /** Default: all. */
+  folder?: FolderFilter;
+  tag?: string | null;
+  /** Only articles without any tag ("Unsorted"). */
+  untagged?: boolean;
   query?: string;
+  sort?: LibrarySort;
+};
+
+/** What a search looks through, joined as on the web. The article body is not part of it. */
+const SEARCH_TEXT = `title || ' ' || author || ' ' || site_name || ' ' || excerpt || ' ' || note
+  || ' ' || coalesce((SELECT group_concat(value, ' ') FROM json_each(tags_json)), '')
+  || CASE tags_json WHEN '[]' THEN '' ELSE ' ' END
+  || coalesce((SELECT group_concat(coalesce(json_extract(value, '$.text'), '') || ' ' || coalesce(json_extract(value, '$.note'), ''), ' ') FROM json_each(highlights_json)), '')`;
+
+// Ties keep the library's own order, newest first.
+const ORDER_BY: Record<LibrarySort, string> = {
+  newest: 'saved_at DESC, id DESC',
+  oldest: 'saved_at ASC, id DESC',
+  longest: 'reading_minutes DESC, saved_at DESC, id DESC',
+  shortest: 'reading_minutes ASC, saved_at DESC, id DESC',
+  // Put in alphabetical order below: SQLite can't sort accented letters.
+  title: 'saved_at DESC, id DESC',
 };
 
 export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
   const db = await getDb();
-  const where: string[] = [];
-  const args: (string | number)[] = [];
-  if (filter.view === 'inbox') where.push('archived = 0');
-  else if (filter.view === 'archive') where.push('archived = 1');
-  else where.push('favorited = 1');
-  if (filter.folderId) {
+  const { tag, sort = DEFAULT_SORT, folder = 'all' } = filter;
+  const query = filter.query?.trim() ?? '';
+  const where = [filter.view === 'archive' ? 'archived = 1' : 'archived = 0'];
+  const args: string[] = [];
+  if (filter.favoritesOnly) where.push('favorited = 1');
+  if (folder === 'none') where.push('folder_id IS NULL');
+  else if (folder !== 'all') {
     where.push('folder_id = ?');
-    args.push(filter.folderId);
+    args.push(folder);
   }
-  if (filter.tag) {
-    // Tags are stored as a JSON array of strings; match the exact quoted tag, case-insensitively.
-    where.push('lower(tags_json) LIKE ?');
-    args.push(`%${JSON.stringify(filter.tag.toLowerCase())}%`);
+  if (filter.untagged) where.push("tags_json = '[]'");
+  if (tag) {
+    where.push("EXISTS (SELECT 1 FROM json_each(tags_json) WHERE value LIKE ? ESCAPE '\\')");
+    args.push(likePattern(tag));
   }
-  const q = filter.query?.trim().toLowerCase();
-  if (q) {
-    where.push("(lower(title) LIKE ? OR lower(site_name) LIKE ? OR lower(author) LIKE ? OR lower(excerpt) LIKE ? OR lower(tags_json) LIKE ?)");
-    const like = `%${q.replace(/[%_]/g, '')}%`;
-    args.push(like, like, like, like, like);
+  if (query) {
+    where.push(`${SEARCH_TEXT} LIKE ? ESCAPE '\\'`);
+    args.push(`%${likePattern(query)}%`);
   }
   const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
-    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE ${where.join(' AND ')} ORDER BY saved_at DESC, id DESC`,
+    `SELECT ${SUMMARY_COLUMNS} FROM items WHERE ${where.join(' AND ')} ORDER BY ${ORDER_BY[sort]}`,
     args,
   );
-  return rows.map(toSummary);
+  // The patterns let a few extra rows through when the text has accented letters.
+  const items = rows.map(toSummary).filter((i) => (!tag || hasTag(i, tag)) && matchesQuery(i, query));
+  return sort === 'title' ? items.sort((a, b) => a.title.localeCompare(b.title)) : items;
 }
 
 /** The articles with these ids, wherever they are filed. Ids with no row here are left out. */

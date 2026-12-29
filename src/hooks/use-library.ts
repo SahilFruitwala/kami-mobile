@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
+import { useDebounced } from '@/hooks/use-debounced';
 import { libraryApi } from '@/lib/api/library';
 import type { Folder } from '@/lib/api/types';
 import { onDbChange, type DbTable } from '@/lib/db';
@@ -48,8 +49,17 @@ export function useDbQuery<T>(
   return { data, error };
 }
 
-export const useItems = (filter: ItemFilter) =>
-  useDbQuery<ItemSummary[]>(() => listItems(filter), [filter.view, filter.folderId, filter.tag, filter.query], ['items']);
+/** The library list for `filter`. Typing waits for a short pause; clearing the search is immediate. */
+export function useItems(filter: ItemFilter) {
+  const typed = filter.query?.trim() ?? '';
+  const settled = useDebounced(typed, 200);
+  const query = typed && settled;
+  return useDbQuery<ItemSummary[]>(
+    () => listItems({ ...filter, query }),
+    [filter.view, filter.favoritesOnly, filter.folder, filter.tag, filter.untagged, filter.sort, query],
+    ['items'],
+  );
+}
 
 export const useItem = (id: string) => useDbQuery<LocalItem | null>(() => getItem(id), [id], ['items']);
 
