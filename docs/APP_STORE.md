@@ -8,7 +8,8 @@ What is already set up in the repo, and the steps only the account owner can do.
 2. **Apple Developer Program:** an active membership ($99 a year), with the latest agreements accepted in App Store Connect.
 3. **Clerk, production instance** ([dashboard](https://dashboard.clerk.com)). Checked from its public settings on 2026-12-29: the domain in `eas.json`'s key is live and is the production instance, the Native API is on, and sign-in is email and password only.
    - **Sign-up is in waitlist mode**, so nobody new can make an account in the app. Open it before release (Restrictions), or people who download KAMI get no further than the waitlist.
-   - Native applications: add the iOS app, with your Team ID and the bundle ID `com.sahilfruitwala.kami`. This couldn't be checked from outside.
+   - [Native applications](https://dashboard.clerk.com/~/native-applications): add the iOS app, with your Team ID and the bundle ID `com.sahilfruitwala.kami`.
+   - On the same page, under **Allowlist for mobile SSO redirect**, add `com.sahilfruitwala.kami://callback`. It is the only address the iOS app sends. Without it, sign-in fails with "The current redirect url … does not match an authorized redirect URI". Fixing it needs no new build.
    - If you ever turn on Google or another social sign-in, turn on **Sign in with Apple** too. Guideline 4.8 requires it.
 4. **Expo:** `npx eas-cli@latest login`, then `npx eas-cli@latest init`. It adds the project ID to `app.json`; commit that.
 
