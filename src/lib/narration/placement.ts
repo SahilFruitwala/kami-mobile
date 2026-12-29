@@ -8,6 +8,7 @@ const HIDDEN = new Set([
   'shelves/add',
   'collections/add',
   'settings/delete-library',
+  'settings/delete-account',
 ]);
 
 type Where = {

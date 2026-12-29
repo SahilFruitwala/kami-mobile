@@ -37,7 +37,7 @@ export function WatchFilterSheet({ visible, onClose, providers, loading, country
           ))}
         </ChipRow>
         <ThemedText type="caption" themeColor="textSecondary">
-          {loading ? 'Checking services…' : `Titles on this shelf, in ${regionName(country)}. Availability comes from TMDB.`}
+          {loading ? 'Checking services…' : `Titles on this shelf, in ${regionName(providers, country)}. Availability comes from TMDB.`}
         </ThemedText>
       </View>
     </Sheet>

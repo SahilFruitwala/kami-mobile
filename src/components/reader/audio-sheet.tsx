@@ -7,6 +7,7 @@ import { Spacing } from '@/constants/theme';
 import { useAllowance, type NarrationHandle } from '@/hooks/use-narration';
 import { useNarrationPlayer } from '@/hooks/use-narration-player';
 import { useTheme } from '@/hooks/use-theme';
+import { askAiConsent } from '@/lib/ai-consent';
 import { ACTIVE_NARRATION, type NarrationView } from '@/lib/api/narration';
 import { SPEEDS, clock, progressLabel, refusalCopy, words } from '@/lib/narration/format';
 import type { NarrationTrack } from '@/lib/narration/player';
@@ -41,16 +42,22 @@ function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClo
   const { data: allowance } = useAllowance();
   const voice = prefs.narrationVoice;
 
-  const create = (v: NarrationVoiceId) => {
+  // The article's text goes to a voice service, so both ways of starting ask first.
+  const create = async (v: NarrationVoiceId) => {
+    if (!(await askAiConsent())) return;
     clearRefusal();
     setPrefs({ narrationVoice: v });
     start.mutate(v);
   };
 
+  const resume = async () => {
+    if (await askAiConsent()) start.mutate(undefined);
+  };
+
   const confirmRecreate = (v: NarrationVoiceId) =>
     Alert.alert(`Re-create in ${voiceName(v)}?`, `This spends about ${(view?.scriptChars ?? 0).toLocaleString()} characters of allowance again and starts your listening place over.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Re-create', onPress: () => create(v) },
+      { text: 'Re-create', onPress: () => void create(v) },
     ]);
 
   const confirmDelete = () =>
@@ -79,20 +86,20 @@ function Audio({ narration, track, deviceVoice }: Omit<Props, 'visible' | 'onClo
           {allowance?.enabled ? (
             <Notice icon="musical-notes-outline" text={allowance.available > 0 ? `About ${words(allowance.available).toLocaleString()} words of narration left.` : 'No narration allowance yet.'} />
           ) : null}
-          <Button label={start.isPending ? 'Starting…' : `Create audio with ${voiceName(voice)}`} icon="sparkles-outline" disabled={start.isPending} onPress={() => create(voice)} />
+          <Button label={start.isPending ? 'Starting…' : `Create audio with ${voiceName(voice)}`} icon="sparkles-outline" disabled={start.isPending} onPress={() => void create(voice)} />
         </>
       ) : ACTIVE_NARRATION.includes(view.state) ? (
         <Notice icon="hourglass-outline" text={`${progressLabel(view)} You can close this; it keeps going.`} />
       ) : view.state === 'paused' ? (
         <>
           <Notice icon="alert-circle-outline" text={view.pausedReason ?? 'The audio paused.'} />
-          <Button label={start.isPending ? 'Starting…' : 'Resume audio'} disabled={start.isPending} onPress={() => start.mutate(undefined)} />
+          <Button label={start.isPending ? 'Starting…' : 'Resume audio'} disabled={start.isPending} onPress={() => void resume()} />
         </>
       ) : (
         <>
           {view.stale ? <Notice icon="refresh-outline" text="The text changed since this audio was made." /> : null}
           <Player track={track} view={view} speed={prefs.narrationSpeed} onSpeed={(n) => setPrefs({ narrationSpeed: n })} />
-          {view.stale ? <Button label="Re-create audio" kind="plain" icon="refresh-outline" disabled={start.isPending} onPress={() => start.mutate(undefined)} /> : null}
+          {view.stale ? <Button label="Re-create audio" kind="plain" icon="refresh-outline" disabled={start.isPending} onPress={() => void resume()} /> : null}
           <ThemedText type="smallBold">Voice</ThemedText>
           <VoiceChoices value={voice} onChange={(v) => setPrefs({ narrationVoice: v })} current={view.voice} />
           {voice !== view.voice ? <Button label={`Re-create in ${voiceName(voice)}`} kind="plain" onPress={() => confirmRecreate(voice)} /> : null}

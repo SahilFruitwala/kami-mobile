@@ -42,7 +42,7 @@ export default function DeleteLibraryScreen() {
       contentContainerStyle={{ padding: Spacing.four, gap: Spacing.three }}>
       <ThemedText>
         This permanently deletes every saved article, highlight, note and folder from your KAMI account — on this phone, the web
-        and every other device. Feeds and shelves are not affected. It cannot be undone.
+        and every other device. Shelves and Compass are not affected. It cannot be undone.
       </ThemedText>
       <ThemedText themeColor="textSecondary">Consider exporting your library from Settings first.</ThemedText>
       <ThemedText type="smallBold">Type {PHRASE} to confirm</ThemedText>

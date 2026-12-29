@@ -216,7 +216,7 @@ function Shelves() {
         {statusFilters(tab).map((s) => (
           <Chip key={s} label={statusText(tab, s)} selected={status === s} onPress={() => setStatus(status === s ? null : s)} />
         ))}
-        {watchable ? <Chip label={service ? `${service} · ${regionName(country)}` : 'Where to watch'} selected={service != null} onPress={() => setWatchOpen(true)} /> : null}
+        {watchable ? <Chip label={service ? `${service} · ${regionName(providers.data, country)}` : 'Where to watch'} selected={service != null} onPress={() => setWatchOpen(true)} /> : null}
       </ChipRow>
       <FlatList
         // A new order starts from the top.

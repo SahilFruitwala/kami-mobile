@@ -20,7 +20,8 @@ describe('watch filter', () => {
     expect(watchServices(providers, 'US', null)).toEqual([['Netflix', 2], ['Max', 1]]);
     expect(watchServices(providers, 'US', 'Hulu')).toContainEqual(['Hulu', 0]);
   });
-  it('lists countries including the chosen one', () => {
-    expect(watchCountries(providers, 'DE').map((c) => c.code).sort()).toEqual(['DE', 'GB', 'US']);
+  it('lists countries by name, the chosen one first', () => {
+    expect(watchCountries(providers, 'US').map((c) => c.name)).toEqual(['United States', 'United Kingdom']);
+    expect(watchCountries(providers, 'DE').map((c) => c.code)).toEqual(['DE', 'GB', 'US']);
   });
 });
