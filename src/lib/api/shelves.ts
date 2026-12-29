@@ -1,8 +1,9 @@
-import { http, orNull, seg } from './client';
+import { http, IMPORT_TIMEOUT_MS, orNull, seg } from './client';
 import type { BookCsvSource, GoodreadsBook } from '@/lib/goodreads';
+import type { ImportMovie } from '@/lib/import/types';
 import type { PlaceTab } from '@/lib/places';
 import type { LinkOutcome } from './reading-links';
-import type { EpisodeRow, ItemStatus, ShelfCard, ShelfDetail, ShelfDuplicate, ShelfTab, ShelfType, ShowSeasons } from './types';
+import type { EpisodeRow, ImportMoviesResult, ItemStatus, ShelfCard, ShelfDetail, ShelfDuplicate, ShelfTab, ShelfType, ShowSeasons } from './types';
 
 export type NewShelfItem = {
   title: string;
@@ -62,6 +63,12 @@ export const shelvesApi = {
     importBooks: (source: BookCsvSource, books: GoodreadsBook[]) =>
       http.post<{ imported: number; skipped: number }>('/api/shelves/book/import', { source, books }),
     fillPageCount: (id: string) => http.post<{ pageCount: number | null }>(`${book(id)}/page-count`),
+  },
+
+  movies: {
+    /** Add films from a Letterboxd export (up to 100 a request here). Ones on the shelf are skipped untouched. */
+    importMovies: (movies: ImportMovie[], opts: { dryRun?: boolean } = {}) =>
+      http.post<ImportMoviesResult>('/api/shelves/movie/import', { movies, dryRun: opts.dryRun }, undefined, IMPORT_TIMEOUT_MS),
   },
 
   places: {

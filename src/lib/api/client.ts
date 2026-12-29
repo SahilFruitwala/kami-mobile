@@ -50,6 +50,8 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
 
 const TIMEOUT_MS = 15_000;
+/** For imports: a request can carry megabytes, or hundreds of rows the server works through one by one. */
+export const IMPORT_TIMEOUT_MS = 120_000;
 
 function buildUrl(path: string, query?: Query): string {
   const params = new URLSearchParams();
