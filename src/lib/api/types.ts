@@ -101,10 +101,15 @@ export type LibraryPage = {
 
 export const LIBRARY_BOOT_LIMIT = 100;
 
+/** `POST /api/library/bulk`. `url` values are the addresses as sent; an older server leaves the optional fields out. */
 export type BulkSaveLinksResult = {
   saved: LibraryItem[];
+  /** Already in the library, and left as they were. */
   skipped: string[];
-  errors: { url: string; error: string }[];
+  /** Not saved. `retry` when sending the same address again could work. */
+  errors: { url: string; error: string; retry?: boolean }[];
+  /** Saved (so in `saved` too), but only as a link: the page's text couldn't be read. */
+  unread?: { url: string; reason: string }[];
 };
 
 /** One row of `POST /api/library/import-links` (web `importLinkSchema`). */

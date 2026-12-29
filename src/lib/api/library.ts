@@ -25,6 +25,8 @@ export type LibraryItemPatch = {
   highlightOps?: HighlightOp[];
 };
 
+export type BulkSaveBody = { urls: string[]; folderId?: string; tags?: string[] };
+
 export const libraryApi = {
   /** One keyset page, newest first. The first page (no cursor) also carries folders + total. */
   page: ({ limit = LIBRARY_BOOT_LIMIT, cursor }: { limit?: number; cursor?: LibraryCursor | null } = {}) =>
@@ -36,8 +38,8 @@ export const libraryApi = {
   /** Delete every article and folder on the account. */
   wipe: () => http.delete<void>('/api/library'),
 
-  /** Extract + save up to 50 links in one go. */
-  bulkSave: (urls: string[]) => http.post<BulkSaveLinksResult>('/api/library/bulk', { urls }),
+  /** Extract + save up to 50 links in one go; folder and tags go on new articles only. The server reads pages for up to 33 s. */
+  bulkSave: (body: BulkSaveBody) => http.post<BulkSaveLinksResult>('/api/library/bulk', body, undefined, 60_000),
 
   /** Add links as stubs (up to 2000 a request). Saved URLs are skipped untouched; `dryRun` counts without writing. */
   importLinks: (links: ImportLink[], opts: { dryRun?: boolean } = {}) =>
