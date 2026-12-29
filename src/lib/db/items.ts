@@ -4,7 +4,7 @@ import { cleanFolderName, editsSinceSave, hasText, isUntouched, textOf, withPatc
 import { DEFAULT_SORT, hasTag, likePattern, matchesQuery, type FolderFilter, type LibrarySort, type LibraryTab } from '@/lib/filter-library';
 
 import { editCollections } from './collections';
-import { getDb, notifyDbChange, transaction, type Db } from './index';
+import { getDb, notifyDbChange, transaction, type Db, type DbTable } from './index';
 import { answeredSince, enqueueIn, itemIdsWithPendingWrites, renameQueuedArticle, renameQueuedFolder, takeOff, type OutboxOp } from './outbox';
 
 type Row = {
@@ -18,7 +18,6 @@ type Row = {
   word_count: number;
   reading_minutes: number;
   excerpt: string;
-  content_html: string;
   hero_image: string | null;
   published: string | null;
   saved_at: number;
@@ -33,7 +32,7 @@ type Row = {
   has_original: number;
 };
 
-/** A list row: everything except the (large) article body. */
+/** A list row: everything except the (large) article body, which is in `item_bodies`. */
 export type ItemSummary = Omit<LibraryItem, 'contentHtml'> & { pending: boolean };
 export type LocalItem = LibraryItem & { pending: boolean };
 
@@ -48,7 +47,7 @@ function parseJson<T>(raw: string, fallback: T): T {
   }
 }
 
-function toSummary(r: Omit<Row, 'content_html'>): ItemSummary {
+function toSummary(r: Row): ItemSummary {
   return {
     id: r.id,
     url: r.url,
@@ -124,7 +123,7 @@ export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
     where.push(`${SEARCH_TEXT} LIKE ? ESCAPE '\\'`);
     args.push(`%${likePattern(query)}%`);
   }
-  const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
+  const rows = await db.getAllAsync<Row>(
     `SELECT ${SUMMARY_COLUMNS} FROM items WHERE ${where.join(' AND ')} ORDER BY ${ORDER_BY[sort]}`,
     args,
   );
@@ -137,7 +136,7 @@ export async function listItems(filter: ItemFilter): Promise<ItemSummary[]> {
 export async function listItemsById(ids: readonly string[]): Promise<ItemSummary[]> {
   if (!ids.length) return [];
   const db = await getDb();
-  const rows = await db.getAllAsync<Omit<Row, 'content_html'>>(
+  const rows = await db.getAllAsync<Row>(
     `SELECT ${SUMMARY_COLUMNS} FROM items WHERE id IN (SELECT value FROM json_each(?))`,
     JSON.stringify(ids),
   );
@@ -178,14 +177,22 @@ export async function folderCounts(): Promise<Record<string, number>> {
 
 export async function getItem(id: string): Promise<LocalItem | null> {
   const db = await getDb();
-  const r = await db.getFirstAsync<Row>('SELECT * FROM items WHERE id = ?', id);
-  return r ? { ...toSummary(r), contentHtml: r.content_html } : null;
+  return readItem(db, id);
+}
+
+/** `getItem` on a connection in hand, for use inside a transaction. */
+async function readItem(db: Db, id: string): Promise<LocalItem | null> {
+  const r = await db.getFirstAsync<Row & { html: string | null }>(
+    `SELECT ${SUMMARY_COLUMNS}, (SELECT html FROM item_bodies WHERE item_id = items.id) AS html FROM items WHERE id = ?`,
+    id,
+  );
+  return r ? { ...toSummary(r), contentHtml: r.html ?? '' } : null;
 }
 
 /** Article count and the bytes their bodies take up locally (approximate; UTF-16 length). */
 export async function storageStats(): Promise<{ items: number; bodyChars: number }> {
   const db = await getDb();
-  const r = await db.getFirstAsync<{ n: number; chars: number | null }>('SELECT COUNT(*) AS n, SUM(length(content_html)) AS chars FROM items');
+  const r = await db.getFirstAsync<{ n: number; chars: number | null }>('SELECT (SELECT COUNT(*) FROM items) AS n, (SELECT SUM(chars) FROM item_bodies) AS chars');
   return { items: r?.n ?? 0, bodyChars: r?.chars ?? 0 };
 }
 
@@ -200,39 +207,46 @@ export async function countItems(): Promise<number> {
   return (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM items'))?.n ?? 0;
 }
 
-// Library list pages are lean (`contentHtml: ''`), so an empty body never clobbers a cached one.
-const UPSERT = `INSERT INTO items (id, url, canonical_url, title, author, site_name, source, word_count, reading_minutes, excerpt, content_html, hero_image, published, saved_at, archived, favorited, folder_id, note, tags_json, highlights_json, pending, tidy_state, has_original)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(id) DO UPDATE SET
-    url = excluded.url, canonical_url = excluded.canonical_url, title = excluded.title, author = excluded.author,
-    site_name = excluded.site_name, source = excluded.source, word_count = excluded.word_count,
-    reading_minutes = excluded.reading_minutes, excerpt = excluded.excerpt,
-    content_html = CASE WHEN excluded.content_html != '' THEN excluded.content_html ELSE items.content_html END,
-    hero_image = excluded.hero_image, published = excluded.published, saved_at = excluded.saved_at,
-    archived = excluded.archived, favorited = excluded.favorited, folder_id = excluded.folder_id, note = excluded.note,
-    tags_json = excluded.tags_json, highlights_json = excluded.highlights_json, pending = excluded.pending,
-    tidy_state = COALESCE(excluded.tidy_state, items.tidy_state), has_original = excluded.has_original`;
+const COLUMNS = SUMMARY_COLUMNS.split(', ');
+// A newer copy that doesn't say how its Tidy went keeps what is known.
+const incoming = (c: string) => (c === 'tidy_state' ? 'COALESCE(excluded.tidy_state, items.tidy_state)' : `excluded.${c}`);
+const UPDATED = COLUMNS.filter((c) => c !== 'id');
 
-async function writeItems(db: Db, items: readonly (LibraryItem & { pending?: boolean })[]) {
-  const stmt = await db.prepareAsync(UPSERT);
-  try {
-    for (const i of items) {
-      await stmt.executeAsync([
-        i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes,
-        i.excerpt, i.contentHtml, i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0,
-        i.folderId, i.note, JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0,
-        i.tidyState ?? null, i.hasOriginal ? 1 : 0,
-      ]);
-    }
-  } finally {
-    await stmt.finalizeAsync();
-  }
+/** Takes a JSON array of rows, so a page of articles is one call. Rows that are already the same are not written. */
+const UPSERT = `INSERT INTO items (${SUMMARY_COLUMNS})
+  SELECT ${COLUMNS.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} FROM json_each(?) WHERE true
+  ON CONFLICT(id) DO UPDATE SET ${UPDATED.map((c) => `${c} = ${incoming(c)}`).join(', ')}
+  WHERE ${UPDATED.map((c) => `items.${c} IS NOT ${incoming(c)}`).join(' OR ')}`;
+
+/** Store an article's text. An empty one never clobbers what is here: library pages come without the text. */
+async function writeBody(db: Db, id: string, html: string): Promise<boolean> {
+  if (!html) return false;
+  const { changes } = await db.runAsync(
+    `INSERT INTO item_bodies (item_id, html, chars) VALUES (?, ?, ?)
+       ON CONFLICT(item_id) DO UPDATE SET html = excluded.html, chars = excluded.chars WHERE html != excluded.html`,
+    id, html, html.length,
+  );
+  return changes > 0;
+}
+
+/** Store articles, inside the caller's transaction. Resolves to what changed, for `notifyDbChange`. */
+async function writeItems(db: Db, items: readonly (LibraryItem & { pending?: boolean })[]): Promise<DbTable[]> {
+  if (!items.length) return [];
+  // In the order of SUMMARY_COLUMNS.
+  const rows = items.map((i) => [
+    i.id, i.url, i.canonicalUrl, i.title, i.author, i.siteName, i.source, i.wordCount, i.readingMinutes, i.excerpt,
+    i.heroImage, i.published, i.savedAt, i.archived ? 1 : 0, i.favorited ? 1 : 0, i.folderId, i.note,
+    JSON.stringify(i.tags), JSON.stringify(i.highlights), i.pending ? 1 : 0, i.tidyState ?? null, i.hasOriginal ? 1 : 0,
+  ]);
+  const { changes } = await db.runAsync(UPSERT, JSON.stringify(rows));
+  let bodies = false;
+  for (const i of items) bodies = (await writeBody(db, i.id, i.contentHtml)) || bodies;
+  return [...(changes ? (['items'] as const) : []), ...(bodies ? (['bodies'] as const) : [])];
 }
 
 export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]) {
   if (!items.length) return;
-  await transaction((db) => writeItems(db, items));
-  notifyDbChange(['items']);
+  notifyDbChange(await transaction((db) => writeItems(db, items)));
 }
 
 /**
@@ -240,12 +254,13 @@ export async function upsertItems(items: (LibraryItem & { pending?: boolean })[]
  * changes the server doesn't have yet, or only got since. `wanted` says whether the page is still for this account.
  */
 export async function takeServerItems(items: readonly LibraryItem[], since: number, wanted: () => boolean) {
-  await transaction(async (db) => {
-    if (!wanted()) return;
+  const changed = await transaction(async (db) => {
+    if (!wanted()) return [];
     const dirty = await itemIdsWithPendingWrites(db);
-    await writeItems(db, items.filter((i) => !dirty.has(i.id) && !answeredSince(since, i.id)).map((i) => ({ ...i, pending: false })));
+    return writeItems(db, items.filter((i) => !dirty.has(i.id) && !answeredSince(since, i.id)).map((i) => ({ ...i, pending: false })));
   });
-  notifyDbChange(['items']);
+  // Most syncs bring nothing new; then nothing on screen has to be read again.
+  notifyDbChange(changed);
 }
 
 export type LocalPatch = Partial<Pick<LibraryItem, 'archived' | 'favorited' | 'note' | 'folderId' | 'tags' | 'highlights' | 'title'>>;
@@ -283,47 +298,66 @@ export async function patchItemsLocal(entries: readonly { id: string; patch: Loc
  * edits (tags, note, folder, highlights), which may still be waiting in the outbox.
  */
 export async function applyServerCopy(id: string, copy: Pick<LibraryItem, 'contentHtml' | 'wordCount' | 'readingMinutes'> & { tidyState?: TidyState; hasOriginal?: boolean }) {
-  const db = await getDb();
-  await db.runAsync(
-    `UPDATE items SET content_html = CASE WHEN ? != '' THEN ? ELSE content_html END,
-       word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ? WHERE id = ?`,
-    copy.contentHtml, copy.contentHtml, copy.wordCount, copy.readingMinutes, copy.tidyState ?? null, copy.hasOriginal ? 1 : 0, id,
-  );
-  notifyDbChange(['items']);
+  await transaction(async (db) => {
+    const { changes } = await db.runAsync(
+      'UPDATE items SET word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ? WHERE id = ?',
+      copy.wordCount, copy.readingMinutes, copy.tidyState ?? null, copy.hasOriginal ? 1 : 0, id,
+    );
+    if (changes) await writeBody(db, id, copy.contentHtml);
+  });
+  notifyDbChange(['items', 'bodies']);
 }
 
 /** Store an article's text, and nothing of the reader's own. False when the article is no longer here under this id. */
 export async function saveText(id: string, t: ArticleText): Promise<boolean> {
-  const db = await getDb();
-  const { changes } = await db.runAsync(
-    `UPDATE items SET title = ?, author = ?, site_name = ?, excerpt = ?, content_html = ?, word_count = ?, reading_minutes = ?,
-       hero_image = ?, published = ?, pending = 0 WHERE id = ?`,
-    t.title, t.author, t.siteName, t.excerpt, t.contentHtml, t.wordCount, t.readingMinutes, t.heroImage, t.published, id,
-  );
-  notifyDbChange(['items']);
-  return changes > 0;
+  const stored = await transaction(async (db) => {
+    const { changes } = await db.runAsync(
+      `UPDATE items SET title = ?, author = ?, site_name = ?, excerpt = ?, word_count = ?, reading_minutes = ?,
+         hero_image = ?, published = ?, pending = 0 WHERE id = ?`,
+      t.title, t.author, t.siteName, t.excerpt, t.wordCount, t.readingMinutes, t.heroImage, t.published, id,
+    );
+    if (!changes) return false;
+    if (t.contentHtml) await writeBody(db, id, t.contentHtml);
+    else await db.runAsync('DELETE FROM item_bodies WHERE item_id = ?', id);
+    return true;
+  });
+  notifyDbChange(['items', 'bodies']);
+  return stored;
 }
 
 /** Synced articles whose text isn't on this device yet, newest first. Bare links (no words) have none to fetch. */
 export async function idsMissingText(): Promise<string[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<{ id: string }>("SELECT id FROM items WHERE content_html = '' AND pending = 0 AND word_count > 0 ORDER BY saved_at DESC");
+  const rows = await db.getAllAsync<{ id: string }>("SELECT id FROM items WHERE pending = 0 AND word_count > 0 AND id NOT IN (SELECT item_id FROM item_bodies) ORDER BY saved_at DESC");
   return rows.map((r) => r.id);
 }
 
 /** Store the text of articles that still have none here, with a single change notification. Text that arrived meanwhile stays. */
 export async function fillMissingText(copies: readonly LibraryItem[]) {
   if (!copies.length) return;
-  await transaction(async (db) => {
+  const changed = await transaction(async (db) => {
+    let items = 0;
+    let bodies = 0;
     for (const c of copies) {
-      await db.runAsync(
-        `UPDATE items SET content_html = ?, word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ?
-          WHERE id = ? AND content_html = '' AND pending = 0`,
-        c.contentHtml, c.wordCount, c.readingMinutes, c.tidyState ?? null, c.hasOriginal ? 1 : 0, c.id,
+      const added = await db.runAsync(
+        `INSERT INTO item_bodies (item_id, html, chars) SELECT id, ?, ? FROM items WHERE id = ? AND pending = 0
+           ON CONFLICT(item_id) DO NOTHING`,
+        c.contentHtml, c.contentHtml.length, c.id,
       );
+      if (!added.changes) continue;
+      bodies += 1;
+      const meta = [c.wordCount, c.readingMinutes, c.tidyState ?? null, c.hasOriginal ? 1 : 0];
+      // The library page has usually brought these already: the lists only need another look when it hasn't.
+      const row = await db.runAsync(
+        `UPDATE items SET word_count = ?, reading_minutes = ?, tidy_state = COALESCE(?, tidy_state), has_original = ?
+          WHERE id = ? AND (word_count != ? OR reading_minutes != ? OR tidy_state IS NOT COALESCE(?, tidy_state) OR has_original != ?)`,
+        ...meta, c.id, ...meta,
+      );
+      items += row.changes;
     }
+    return [...(items ? (['items'] as const) : []), ...(bodies ? (['bodies'] as const) : [])];
   });
-  notifyDbChange(['items']);
+  notifyDbChange(changed);
 }
 
 export const patchItemLocal = (id: string, patch: LocalPatch) => patchItemsLocal([{ id, patch }]);
@@ -338,7 +372,7 @@ export async function deleteItemsLocal(ids: string[]) {
     // A deleted article leaves every collection.
     await editCollections(db, (list) => ids.reduce(dropArticle, list));
   });
-  notifyDbChange(['items', 'progress', 'collections']);
+  notifyDbChange(['items', 'bodies', 'progress', 'collections']);
 }
 
 /** The article goes by another id from now on, inside the caller's transaction. A row already there under it stays. */
@@ -374,9 +408,8 @@ export async function adoptSaved(seq: number, localId: string, saved: LibraryIte
       return;
     }
 
-    const r = await db.getFirstAsync<Row>('SELECT * FROM items WHERE id = ?', localId);
-    if (!r) return;
-    const here = { ...toSummary(r), contentHtml: r.content_html };
+    const here = await readItem(db, localId);
+    if (!here) return;
     await remapItem(db, localId, saved.id);
 
     // An untouched one may be ours from a save whose answer got lost.
@@ -396,7 +429,7 @@ export async function adoptSaved(seq: number, localId: string, saved: LibraryIte
     for (const l of later) next = withPatch(next, (JSON.parse(l.payload_json) as Extract<OutboxOp, { kind: 'item.patch' }>).patch);
     await writeItems(db, [next]);
   });
-  notifyDbChange(['items', 'progress', 'outbox', 'collections']);
+  notifyDbChange(['items', 'bodies', 'progress', 'outbox', 'collections']);
 }
 
 /** Link-only saves still waiting for their article text, oldest first. */
@@ -421,8 +454,10 @@ export async function listFolders(): Promise<Folder[]> {
 
 /** Take the server's folders (see `takeServerItems`), with changes it doesn't have yet on top. */
 export async function takeServerFolders(folders: readonly Folder[], since: number, wanted: () => boolean) {
-  await transaction(async (db) => {
-    if (!wanted() || answeredSince(since)) return;
+  const read = (db: Db) => db.getAllAsync<Folder>('SELECT id, name FROM folders ORDER BY id');
+  const changed = await transaction(async (db) => {
+    if (!wanted() || answeredSince(since)) return false;
+    const before = await read(db);
     await db.runAsync('DELETE FROM folders');
     for (const f of folders) await db.runAsync('INSERT INTO folders (id, name) VALUES (?, ?)', f.id, f.name);
     const queued = await db.getAllAsync<{ payload_json: string }>("SELECT payload_json FROM outbox WHERE kind LIKE 'folder.%' ORDER BY seq");
@@ -432,8 +467,9 @@ export async function takeServerFolders(folders: readonly Folder[], since: numbe
       else if (op.kind === 'folder.rename') await db.runAsync('UPDATE folders SET name = ? WHERE id = ?', cleanFolderName(op.name), op.id);
       else if (op.kind === 'folder.remove') await db.runAsync('DELETE FROM folders WHERE id = ?', op.id);
     }
+    return JSON.stringify(await read(db)) !== JSON.stringify(before);
   });
-  notifyDbChange(['folders']);
+  if (changed) notifyDbChange(['folders']);
 }
 
 /** The server has a queued new folder: as `saved`, which is one it already had when the names match. */
