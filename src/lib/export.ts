@@ -9,7 +9,7 @@ import { listLibrary } from '@/lib/library-merge';
 const stamp = () => new Date().toISOString().slice(0, 10);
 
 /** Write `contents` to a cache file and open the share sheet for it. */
-async function shareFile(name: string, contents: string, mimeType: string, UTI: string) {
+export async function shareFile(name: string, contents: string, mimeType: string, UTI: string) {
   const file = new File(Paths.cache, name);
   file.create({ overwrite: true });
   file.write(contents);

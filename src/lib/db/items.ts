@@ -460,15 +460,29 @@ export async function setProgress(itemId: string, value: number) {
 
 /* ---------- vault ---------- */
 
-export type VaultHighlight = Highlight & { itemId: string; itemTitle: string };
+/** One highlight with what the Vault needs of its article. `highlight` is exactly what is stored, so it can be put back. */
+export type VaultSlip = {
+  item: Pick<LibraryItem, 'id' | 'url' | 'title' | 'author' | 'siteName' | 'savedAt' | 'tags' | 'favorited'>;
+  highlight: Highlight;
+};
 
-/** Every highlight across the library, newest first. */
-export async function listAllHighlights(): Promise<VaultHighlight[]> {
+/** Every highlight across the library, by article, newest article first. */
+export async function listAllHighlights(): Promise<VaultSlip[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<{ id: string; title: string; highlights_json: string }>(
-    "SELECT id, title, highlights_json FROM items WHERE highlights_json != '[]'",
+  const rows = await db.getAllAsync<Pick<Row, 'id' | 'url' | 'title' | 'author' | 'site_name' | 'saved_at' | 'tags_json' | 'favorited' | 'highlights_json'>>(
+    "SELECT id, url, title, author, site_name, saved_at, tags_json, favorited, highlights_json FROM items WHERE highlights_json != '[]' ORDER BY saved_at DESC, id DESC",
   );
-  return rows
-    .flatMap((r) => parseJson<Highlight[]>(r.highlights_json, []).map((h) => ({ ...h, itemId: r.id, itemTitle: r.title })))
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return rows.flatMap((r) => {
+    const item: VaultSlip['item'] = {
+      id: r.id,
+      url: r.url,
+      title: r.title,
+      author: r.author,
+      siteName: r.site_name,
+      savedAt: r.saved_at,
+      tags: parseJson<string[]>(r.tags_json, []),
+      favorited: !!r.favorited,
+    };
+    return parseJson<Highlight[]>(r.highlights_json, []).map((highlight) => ({ item, highlight }));
+  });
 }
