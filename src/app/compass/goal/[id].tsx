@@ -12,6 +12,8 @@ import { Button, Empty } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useCompass, useCompassActions, useLogHabit } from '@/hooks/use-compass';
 import { useTheme } from '@/hooks/use-theme';
+import { describeError } from '@/lib/api/errors';
+import { shortDay } from '@/lib/compass/dates';
 import { pct } from '@/lib/compass/format';
 
 export default function GoalScreen() {
@@ -25,7 +27,7 @@ export default function GoalScreen() {
 function Goal() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const { model, isPending } = useCompass();
+  const { model, isPending, error, refetch, isRefetching } = useCompass();
   const { setMilestone, dropGoal } = useCompassActions();
   const log = useLogHabit();
   const sheets = useHabitSheets(model);
@@ -34,6 +36,14 @@ function Goal() {
   const view = model?.goals.find((g) => g.goal.id === id);
   const color = useGoalColor(view?.goal.color);
 
+  if (error && !model) {
+    return (
+      <View style={styles.failed}>
+        <Empty icon="alert-circle-outline" title="Couldn't load this goal" hint={describeError(error)} />
+        <Button label="Try again" onPress={() => void refetch()} disabled={isRefetching} />
+      </View>
+    );
+  }
   if (!model || !view) {
     return <Empty icon={isPending ? 'hourglass-outline' : 'flag-outline'} title={isPending ? 'Loading…' : 'Goal not found'} hint={isPending ? undefined : 'It may have been dropped.'} />;
   }
@@ -57,6 +67,10 @@ function Goal() {
             </ThemedText>
           </>
         ) : null}
+        <ThemedText type="caption" themeColor="textSecondary">
+          {view.consistency === null ? 'Habits count after the first full week' : `${pct(view.consistency)} of weekly habit targets hit`}
+          {view.weekTarget ? ` · ${view.weekDone}/${view.weekTarget} check-ins this week` : ''}
+        </ThemedText>
       </View>
 
       <View style={styles.gap}>
@@ -74,7 +88,8 @@ function Goal() {
                 <ThemedText style={m.done ? { opacity: 0.55, textDecorationLine: 'line-through' } : undefined}>{m.title}</ThemedText>
                 <ThemedText type="caption" themeColor="textSecondary">
                   {m.weight === 'S' ? 'Small' : m.weight === 'L' ? 'Large' : 'Medium'}
-                  {m.dueOn ? ` · due ${m.dueOn}` : ''}
+                  {m.dueOn ? ` · due ${shortDay(m.dueOn)}` : ' · no date'}
+                  {view.next?.id === m.id ? ' · next up' : ''}
                 </ThemedText>
               </View>
             </Pressable>
@@ -116,5 +131,6 @@ function Goal() {
 const styles = StyleSheet.create({
   content: { padding: Spacing.three, gap: Spacing.four },
   gap: { gap: Spacing.two },
+  failed: { flex: 1, padding: Spacing.three },
   milestone: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
 });

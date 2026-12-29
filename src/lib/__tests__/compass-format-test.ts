@@ -1,4 +1,4 @@
-import { amount, currentRule, goalHex, scheduleLabel, shortDay, stepFor } from '@/lib/compass/format';
+import { amount, currentRule, goalHex, scheduleLabel, stepFor } from '@/lib/compass/format';
 
 describe('compass format', () => {
   it('labels schedules', () => {
@@ -27,8 +27,7 @@ describe('compass format', () => {
     expect(stepFor({ target: null })).toBe(1);
   });
 
-  it('names days and picks a colour per appearance', () => {
-    expect(shortDay('2026-11-02')).toBe('Mon 2');
+  it('picks a colour per appearance', () => {
     expect(goalHex('teal', 'light')).not.toBe(goalHex('teal', 'dark'));
     expect(goalHex(null, 'light')).toBe('#8b8375');
   });

@@ -9,9 +9,9 @@ import { Button, Field, Sheet } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useCloseQuarter, useSaveReview } from '@/hooks/use-compass';
 import type { CompassGoal, CompassRhythm, GoalOutcome, ReviewAnswers } from '@/lib/api/compass';
-import { quarterId, type QuarterKey } from '@/lib/compass/dates';
+import { quarterId, shortDay, type QuarterKey } from '@/lib/compass/dates';
 import { goalProgress } from '@/lib/compass/engine';
-import { pct, shortDay } from '@/lib/compass/format';
+import { pct } from '@/lib/compass/format';
 import type { CompassModel } from '@/lib/compass/model';
 
 export const quarterLabel = (q: QuarterKey) => `Q${q.quarter} ${q.year}`;

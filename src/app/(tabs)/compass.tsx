@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { GoalForm } from '@/components/compass/forms';
-import { Card, CheckRow, DayStrip, PaceBar, habitSub, useGoalColor } from '@/components/compass/parts';
+import { Card, CheckRow, DayStrip, PaceBar, WeekStrip, habitSub, useGoalColor } from '@/components/compass/parts';
 import { RetroSheet, RhythmBanners, ReviewCard } from '@/components/compass/rhythm';
 import { useHabitSheets } from '@/components/compass/use-habit-sheets';
 import { RequireServer } from '@/components/require-server';
@@ -12,9 +12,12 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Chip, ChipRow, Empty, IconButton, Notice, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { compassKeys, useCompass, useLogHabit } from '@/hooks/use-compass';
+import { useTheme } from '@/hooks/use-theme';
 import { describeError } from '@/lib/api/errors';
+import { shortDay } from '@/lib/compass/dates';
 import { pct } from '@/lib/compass/format';
 import type { CompassModel, GoalView, HabitView } from '@/lib/compass/model';
+import { longestStreak, weekByWeek } from '@/lib/compass/summary';
 
 type Segment = 'today' | 'goals' | 'habits';
 const MAX_GOALS = 8;
@@ -64,11 +67,14 @@ function CompassScreen() {
         <Chip label="Habits" selected={segment === 'habits'} onPress={() => setSegment('habits')} />
       </ChipRow>
       {!model || !data ? (
-        <Empty
-          icon={error ? 'alert-circle-outline' : 'hourglass-outline'}
-          title={error ? "Couldn't load Compass" : isPending ? 'Loading…' : 'Nothing here'}
-          hint={error ? describeError(error) : undefined}
-        />
+        <>
+          <Empty
+            icon={error ? 'alert-circle-outline' : 'hourglass-outline'}
+            title={error ? "Couldn't load Compass" : isPending ? 'Loading…' : 'Nothing here'}
+            hint={error ? describeError(error) : undefined}
+          />
+          {error ? <Button label="Try again" onPress={refresh} disabled={isRefetching} style={styles.retry} /> : null}
+        </>
       ) : (
         <ScrollView
           contentContainerStyle={styles.content}
@@ -86,7 +92,7 @@ function CompassScreen() {
       )}
       {sheets.element}
       {data ? <RetroSheet rhythm={data.rhythm} visible={retro} onClose={() => setRetro(false)} /> : null}
-      <GoalForm visible={goalForm} editing={null} onClose={() => setGoalForm(false)} />
+      <GoalForm visible={goalForm} editing={null} onClose={() => setGoalForm(false)} onCreated={(id) => router.push({ pathname: '/compass/goal/[id]', params: { id } })} />
     </Screen>
   );
 }
@@ -184,7 +190,7 @@ export function GoalCard({ view, elapsed }: { view: GoalView; elapsed: number })
       </View>
       {view.progress !== null ? <PaceBar progress={view.progress} elapsed={elapsed} color={color} /> : null}
       <ThemedText type="caption" themeColor="textSecondary">
-        {view.next ? `Next: ${view.next.title}` : view.goal.milestones.length ? 'All milestones done' : 'No milestones'}
+        {view.next ? `Next: ${view.next.title}${view.next.dueOn ? ` · ${shortDay(view.next.dueOn)}` : ''}` : view.goal.milestones.length ? 'All milestones done' : 'No milestones'}
         {view.weekTarget ? ` · ${view.weekDone}/${view.weekTarget} habit check-ins this week` : ''}
       </ThemedText>
     </Card>
@@ -204,10 +210,25 @@ function Habits({ model, onOpen, onNew }: { model: CompassModel; onOpen: (id: st
   }
   return (
     <View style={styles.gap}>
+      <WeekByWeek model={model} />
       {model.habits.map((v) => (
         <HabitCard key={v.habit.id} view={v} onOpen={() => onOpen(v.habit.id)} />
       ))}
     </View>
+  );
+}
+
+function WeekByWeek({ model }: { model: CompassModel }) {
+  const theme = useTheme();
+  const longest = longestStreak(model);
+  return (
+    <Card>
+      <ThemedText type="smallBold">Week by week</ThemedText>
+      <WeekStrip weeks={weekByWeek(model)} color={theme.text} label="Share of habit targets hit, week by week" />
+      <ThemedText type="caption" themeColor="textSecondary">
+        All habits combined.{longest ? ` Longest streak: ${longest.habit.name}, ${longest.streak.current} in a row.` : ''}
+      </ThemedText>
+    </Card>
   );
 }
 
@@ -240,6 +261,7 @@ export function HabitCard({ view, onOpen }: { view: HabitView; onOpen: () => voi
 const styles = StyleSheet.create({
   content: { padding: Spacing.three, gap: Spacing.three },
   gap: { gap: Spacing.three },
+  retry: { margin: Spacing.three },
   actions: { flexDirection: 'row' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.two },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexShrink: 1 },

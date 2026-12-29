@@ -18,6 +18,7 @@ export const compassKeys = {
   reviewPack: ['compass-review-pack'] as const,
 };
 const KEY = compassKeys.all;
+const LOG_KEY = ['compass-log'] as const;
 
 export const deviceZone = () => {
   try {
@@ -57,6 +58,7 @@ export function useCompass() {
 export function useLogHabit() {
   const client = useQueryClient();
   return useMutation({
+    mutationKey: LOG_KEY,
     mutationFn: (v: { habitId: string; day: IsoDay; value: number }) => compassApi.log(v),
     onMutate: async (v) => {
       await client.cancelQueries({ queryKey: KEY });
@@ -68,8 +70,11 @@ export function useLogHabit() {
       if (ctx?.prev) client.setQueryData(KEY, ctx.prev);
       showToast(describeError(err, "Couldn't save that check-in. It's been undone."));
     },
-    // Linked reading can add to a day on the server; settle on its numbers.
-    onSettled: () => void client.invalidateQueries({ queryKey: KEY }),
+    // Linked reading can add to a day on the server; settle on its numbers. With several ticks in a
+    // row, only after the last: an earlier answer would briefly untick the ones still being saved.
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: LOG_KEY }) === 1) void client.invalidateQueries({ queryKey: KEY });
+    },
   });
 }
 
@@ -119,8 +124,9 @@ export function useQuarter(id: string) {
   return useQuery({ queryKey: compassKeys.quarter(id), queryFn: () => compassApi.quarter(id), enabled: serverReady, retry: false });
 }
 
-export function useYear(year: number) {
-  return useQuery({ queryKey: compassKeys.year(year), queryFn: () => compassApi.year(year), enabled: serverReady });
+/** One year, or nothing asked while `year` is not known yet. */
+export function useYear(year: number | null) {
+  return useQuery({ queryKey: compassKeys.year(year ?? 0), queryFn: () => compassApi.year(year!), enabled: serverReady && year !== null });
 }
 
 export function useSaveReview() {

@@ -48,9 +48,3 @@ export function stepFor(habit: Pick<CompassHabit, 'target'>): number {
   if (t >= 20) return 5;
   return 1;
 }
-
-/** "Mon 3 Nov" style label for a day in a habit's week strip. */
-export function shortDay(day: string): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  return `${DAY_NAMES[(d.getUTCDay() + 6) % 7]} ${d.getUTCDate()}`;
-}
